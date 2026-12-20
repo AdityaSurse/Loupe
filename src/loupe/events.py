@@ -19,6 +19,7 @@ class EventType(StrEnum):
     """Core event types emitted across Loupe subsystems."""
 
     WAKE = "wake"
+    STATE_CHANGE = "state_change"
     SPEECH_START = "speech_start"
     SPEECH_END = "speech_end"
     TRANSCRIPT = "transcript"
