@@ -33,6 +33,7 @@ from loupe.ears import (
     create_stt_backend,
     frame_dbfs,
 )
+from loupe.errors import friendly_error_message
 from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
 from loupe.memory import (
@@ -43,6 +44,7 @@ from loupe.memory import (
     load_project_notes,
     parse_remember_command,
 )
+from loupe.metrics import LatencyTracker
 from loupe.mouth import Speaker, create_tts_backend
 from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST, create_app, serve_app
 from loupe.session import Session, SessionState, echo_brain
@@ -696,6 +698,18 @@ async def _run_session(
             body = f"{summary}\n\n{preview}" if preview else summary
             live.console.print(Panel(body, title=f"Confirm: {tool_name}", border_style="yellow"))
 
+        def _on_latency(elapsed_s: float, met_goal: bool) -> None:
+            color = "green" if met_goal else "yellow"
+            badge = "OK" if met_goal else "SLOW"
+            live.console.print(
+                f"[dim]latency[/dim] end-of-speech -> first word: "
+                f"[bold {color}]{elapsed_s:.2f}s[/bold {color}] "
+                f"(goal < 2.0s) [{badge}]"
+            )
+
+        latency = LatencyTracker(goal_s=2.0, on_sample=_on_latency)
+        latency.attach(event_bus)
+
         async def _on_cancel(event: Event) -> None:
             stamp = datetime.now().strftime("%H:%M:%S")
             reason = str(event.payload.get("reason", "cancel"))
@@ -742,7 +756,12 @@ async def _run_session(
                     recorder=recorder,
                     stt=stt,
                 )
+        except Exception as exc:
+            spoken = friendly_error_message(exc)
+            console.print(f"[bold red]{spoken}[/bold red]")
+            await speaker.speak(spoken)
         finally:
+            latency.detach(event_bus)
             stop_server.set()
             if server_task is not None:
                 await server_task
