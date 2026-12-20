@@ -1,0 +1,41 @@
+# Python & virtual environments
+.venv/
+.venv
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+
+# Environment & OS metadata
+.env
+.env.*
+.DS_Store
+
+# Local models, runtime data, recordings & indexes
+models/
+data/
+recordings/
+index/
+.chroma/
+
+# JavaScript / UI / Tauri build artifacts
+node_modules/
+ui/dist/
+src-tauri/target/
+ui/src-tauri/target/
+
+# Large media & ML weight files
+*.wav
+*.mp3
+*.mp4
+*.mkv
+*.mov
+*.onnx
+*.gguf
+*.faiss
+
+# Keep committed test fixtures even if they match ignored extensions/folders
+!tests/fixtures/
+!tests/fixtures/**
