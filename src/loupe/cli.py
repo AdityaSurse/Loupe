@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ctypes.util
 import json
 import shutil
@@ -10,14 +11,19 @@ import sys
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
 import typer
+from rich.live import Live
 from rich.table import Table
+from rich.text import Text
 
 from loupe import __version__
 from loupe.config import load_settings
+from loupe.ears import MicStream, UtteranceRecorder, VoiceActivityDetector, frame_dbfs
+from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
 
 app = typer.Typer(
@@ -167,6 +173,125 @@ def doctor() -> None:
 
     if any(result.status == CheckStatus.FAIL for result in results):
         raise typer.Exit(code=1)
+
+
+def _render_level_meter(dbfs: float, prob: float, *, speaking: bool, utterances: int) -> Text:
+    width = 28
+    ratio = max(0.0, min(1.0, (dbfs + 60.0) / 60.0))
+    filled = round(ratio * width)
+    if dbfs > -10.0:
+        bar_style = "bold red"
+    elif dbfs > -24.0:
+        bar_style = "bold yellow"
+    else:
+        bar_style = "bold green"
+
+    state_label = "SPEAKING" if speaking else "IDLE    "
+    state_style = "bold magenta" if speaking else "dim cyan"
+
+    meter = Text()
+    meter.append(f"[{state_label}] ", style=state_style)
+    meter.append("[", style="dim")
+    meter.append("█" * filled, style=bar_style)
+    meter.append("░" * (width - filled), style="dim")
+    meter.append("] ", style="dim")
+    meter.append(f"{dbfs:5.1f} dBFS", style="bold white")
+    meter.append(f"  vad={prob:0.2f}", style="cyan")
+    meter.append(f"  utterances={utterances}", style="dim")
+    return meter
+
+
+async def _run_listen_test(
+    *,
+    silence_ms: int,
+    pre_roll_ms: int,
+    threshold: float,
+    device: str | None,
+) -> None:
+    parsed_device: int | str | None = device
+    if device is not None and device.isdigit():
+        parsed_device = int(device)
+
+    event_bus = EventBus()
+    vad = VoiceActivityDetector(
+        threshold=threshold,
+        silence_ms=silence_ms,
+        pre_roll_ms=pre_roll_ms,
+        bus=event_bus,
+    )
+    recorder = UtteranceRecorder(vad)
+    utterances = 0
+
+    console.print(
+        "[bold cyan]Loupe listen-test[/bold cyan] — speaking into your default mic "
+        f"(16 kHz mono, 30 ms frames, silence={silence_ms} ms, pre-roll={pre_roll_ms} ms). "
+        "Press [bold]Ctrl+C[/bold] to stop."
+    )
+
+    with Live(
+        _render_level_meter(-60.0, 0.0, speaking=False, utterances=0),
+        console=console,
+        refresh_per_second=20,
+    ) as live:
+
+        async def _on_start(event: Event) -> None:
+            stamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+            prob = event.payload.get("probability", 0.0)
+            live.console.print(
+                f"[dim]{stamp}[/dim] [bold green]speech_start[/bold green] (vad={prob:.2f})"
+            )
+
+        async def _on_end(event: Event) -> None:
+            stamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
+            sil = event.payload.get("silence_ms", silence_ms)
+            live.console.print(
+                f"[dim]{stamp}[/dim] [bold red]speech_end[/bold red] (silence={sil:.0f} ms)"
+            )
+
+        event_bus.subscribe(EventType.SPEECH_START, _on_start)
+        event_bus.subscribe(EventType.SPEECH_END, _on_end)
+
+        async with MicStream(device=parsed_device) as mic:
+            async for frame in mic:
+                result, utterance = await recorder.feed(frame)
+                if utterance is not None:
+                    utterances += 1
+                    duration_s = utterance.size / mic.sample_rate
+                    live.console.print(
+                        f"          [cyan]captured utterance #{utterances}[/cyan] "
+                        f"({duration_s:.2f} s, {utterance.size} samples)"
+                    )
+                live.update(
+                    _render_level_meter(
+                        frame_dbfs(frame),
+                        result.probability,
+                        speaking=result.is_speech,
+                        utterances=utterances,
+                    )
+                )
+
+
+@app.command(name="listen-test")
+def listen_test(
+    silence_ms: int = typer.Option(700, help="Trailing silence in ms to end an utterance."),
+    pre_roll_ms: int = typer.Option(300, help="Pre-roll buffer in ms kept before speech_start."),
+    threshold: float = typer.Option(0.5, help="Silero VAD speech probability threshold."),
+    device: str | None = typer.Option(None, help="Optional input device index or name."),
+) -> None:
+    """Show a live microphone level meter and print speech_start / speech_end events."""
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    try:
+        asyncio.run(
+            _run_listen_test(
+                silence_ms=silence_ms,
+                pre_roll_ms=pre_roll_ms,
+                threshold=threshold,
+                device=device,
+            )
+        )
+    except KeyboardInterrupt:
+        console.print("\n[dim]Stopped listen-test.[/dim]")
 
 
 @app.command()
