@@ -1,1 +1,41 @@
+"""Tool decorator, safety layer, workspace guard, undo snapshots, and audit logging."""
 
+from loupe.tools.base import (
+    DEFAULT_AUDIT_DIR,
+    DEFAULT_CONFIRM_TIMEOUT_S,
+    AuditLog,
+    ConfirmationDeniedError,
+    ConfirmationGate,
+    FileBackup,
+    RiskLevel,
+    ToolDefinition,
+    ToolRegistry,
+    UndoManager,
+    UndoSnapshot,
+    WorkspaceGuard,
+    WorkspaceViolationError,
+    get_tool_definition,
+    is_undo_phrase,
+    parse_confirmation,
+    tool,
+)
+
+__all__ = [
+    "DEFAULT_AUDIT_DIR",
+    "DEFAULT_CONFIRM_TIMEOUT_S",
+    "AuditLog",
+    "ConfirmationDeniedError",
+    "ConfirmationGate",
+    "FileBackup",
+    "RiskLevel",
+    "ToolDefinition",
+    "ToolRegistry",
+    "UndoManager",
+    "UndoSnapshot",
+    "WorkspaceGuard",
+    "WorkspaceViolationError",
+    "get_tool_definition",
+    "is_undo_phrase",
+    "parse_confirmation",
+    "tool",
+]
