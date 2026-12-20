@@ -1,0 +1,24 @@
+{
+  "cases": [
+    {"file": "01_open_project.wav", "transcript": "Open project lathe", "expected_tools": ["open_project"]},
+    {"file": "02_list_files.wav", "transcript": "List all files in src", "expected_tools": ["list_dir"]},
+    {"file": "03_read_readme.wav", "transcript": "Read README.md", "expected_tools": ["read_file"]},
+    {"file": "04_git_status.wav", "transcript": "Check git status", "expected_tools": ["git_status"]},
+    {"file": "05_git_commit.wav", "transcript": "Commit changes with a message", "expected_tools": ["git_commit"]},
+    {"file": "06_run_pytest.wav", "transcript": "Run pytest now", "expected_tools": ["run_command"]},
+    {"file": "07_delete_file.wav", "transcript": "Delete old_notes.txt", "expected_tools": ["delete"]},
+    {"file": "08_create_deck.wav", "transcript": "Create a slide deck for Q4", "expected_tools": ["create_deck"]},
+    {"file": "09_edit_slide.wav", "transcript": "Change slide 3 title", "expected_tools": ["edit_slide_title"]},
+    {"file": "10_create_sheet.wav", "transcript": "Make a budget spreadsheet", "expected_tools": ["create_spreadsheet"]},
+    {"file": "11_edit_cell.wav", "transcript": "Put 500 in cell B4", "expected_tools": ["edit_cell"]},
+    {"file": "12_create_doc.wav", "transcript": "Create a client memo document", "expected_tools": ["create_document"]},
+    {"file": "13_open_it.wav", "transcript": "Open it", "expected_tools": ["open_it"]},
+    {"file": "14_look_screen.wav", "transcript": "Look at my screen", "expected_tools": ["capture_screen"]},
+    {"file": "15_search_video.wav", "transcript": "Search video for latency", "expected_tools": ["search_video"]},
+    {"file": "16_clip_video.wav", "transcript": "Cut a clip from 10 to 20", "expected_tools": ["clip"]},
+    {"file": "17_remember.wav", "transcript": "Remember that tests use pytest", "expected_tools": ["remember"]},
+    {"file": "18_yesterday.wav", "transcript": "What did we do yesterday?", "expected_tools": ["summarize_last_session"]},
+    {"file": "19_continue.wav", "transcript": "Continue where we left off", "expected_tools": ["continue_session"]},
+    {"file": "20_undo.wav", "transcript": "Undo that", "expected_tools": ["undo"]}
+  ]
+}

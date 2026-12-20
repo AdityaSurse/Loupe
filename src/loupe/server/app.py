@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from loupe import __version__
@@ -163,6 +164,18 @@ def create_app(
             "workspace": root_prefix,
             "content": text,
         }
+
+    @app.get("/raw")
+    async def get_raw_file(path: str = Query(...)) -> FileResponse:
+        if registry is None:
+            raise HTTPException(status_code=503, detail="Workspace registry is unavailable.")
+        try:
+            target = registry.workspace.resolve(path)
+        except WorkspaceViolationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if not target.is_file():
+            raise HTTPException(status_code=404, detail=f"File not found: {path}")
+        return FileResponse(path=str(target))
 
     @app.post("/workspace")
     async def set_workspace(req: WorkspaceRequest) -> dict[str, Any]:

@@ -13,6 +13,7 @@ from loupe.ears.mic import SAMPLE_RATE
 from loupe.ears.recorder import UtteranceRecorder
 from loupe.ears.stt import SpeechToText
 from loupe.ears.wake import WakeWordDetector
+from loupe.errors import friendly_error_message
 from loupe.events import Event, EventBus, EventType
 from loupe.events import bus as default_bus
 from loupe.log import get_logger
@@ -262,7 +263,17 @@ class Session:
             return
         except Exception as exc:
             logger.error("Session turn failed: %s", exc, exc_info=exc)
-            await self.bus.emit(EventType.ERROR, source="session", error=str(exc))
+            spoken_error = friendly_error_message(exc)
+            await self.bus.emit(
+                EventType.ERROR,
+                source="session",
+                error=str(exc),
+                spoken=spoken_error,
+            )
+            if self._state == SessionState.THINKING:
+                await self.start_speaking(spoken_error)
+                if self._on_speak is not None:
+                    await self._on_speak(spoken_error)
             await self.transition(SessionState.IDLE, reason="error")
 
     async def run(
