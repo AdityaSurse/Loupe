@@ -22,7 +22,7 @@ from rich.table import Table
 from rich.text import Text
 
 from loupe import __version__
-from loupe.brain import Agent, create_provider
+from loupe.brain import Agent, RecentContext, create_provider, resolve_reference
 from loupe.config import load_settings
 from loupe.ears import (
     MicStream,
@@ -39,8 +39,12 @@ from loupe.mouth import Speaker, create_tts_backend
 from loupe.session import Session, SessionState, echo_brain
 from loupe.tools import (
     ConfirmationGate,
+    DictationSession,
     ToolRegistry,
     WorkspaceGuard,
+    is_redo_phrase,
+    is_start_dictating_phrase,
+    is_stop_dictating_phrase,
     is_undo_phrase,
     parse_open_project_command,
     register_core_tools,
@@ -476,6 +480,8 @@ async def _run_session(
         registry = ToolRegistry(workspace=WorkspaceGuard(workspace), gate=gate)
         register_core_tools(registry)
         register_office_tools(registry, use_workspace_output=True)
+        context = RecentContext()
+        dictation = DictationSession(undo=registry.undo)
         last_created_file: Path | None = None
         provider = create_provider(
             provider=provider_name,
@@ -487,6 +493,19 @@ async def _run_session(
 
         async def _agent_reply(text: str) -> str:
             nonlocal last_created_file
+            if is_stop_dictating_phrase(text) and dictation.active:
+                return dictation.stop()
+
+            if dictation.active:
+                dictation.write(text)
+                return ""
+
+            if is_start_dictating_phrase(text):
+                target = context.active_file or last_created_file
+                if target is None:
+                    return "Open or create a file first, then say start dictating."
+                return dictation.start(target)
+
             if is_open_it_phrase(text) and last_created_file is not None:
                 return open_output_file(last_created_file)
 
@@ -495,6 +514,16 @@ async def _run_session(
                 if snap is None:
                     return "Nothing to undo."
                 return f"Undid the last {snap.tool_name} action."
+
+            if is_redo_phrase(text):
+                snap = registry.undo.redo_last()
+                if snap is None:
+                    return "Nothing to redo."
+                return f"Redid the last {snap.tool_name} action."
+
+            ref = resolve_reference(text, context)
+            if ref is not None and ref.question:
+                return ref.question
 
             project = parse_open_project_command(text)
             if project is not None:
@@ -510,10 +539,18 @@ async def _run_session(
                         return reply.say
                 return f"Opened project {found.name}."
 
-            reply = await agent.run(text)
+            prompt = text
+            if ref is not None and ref.value is not None:
+                hint = f"{ref.kind}={ref.value}"
+                if ref.file:
+                    hint += f" in {ref.file}"
+                prompt = f"{text} [resolved reference: {hint}]"
+
+            reply = await agent.run(prompt)
             last_snap = registry.undo.last_snapshot
             if last_snap is not None and last_snap.backups:
                 last_created_file = last_snap.backups[0].path
+                context.record_file(last_created_file, created=not last_snap.backups[0].existed)
             return reply.say
 
         responder = _agent_reply
