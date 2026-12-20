@@ -37,6 +37,15 @@ from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
 from loupe.mouth import Speaker, create_tts_backend
 from loupe.session import Session, SessionState, echo_brain
+from loupe.tools import (
+    ConfirmationGate,
+    ToolRegistry,
+    WorkspaceGuard,
+    is_undo_phrase,
+    parse_open_project_command,
+    register_core_tools,
+    resolve_project_path,
+)
 
 app = typer.Typer(
     name="loupe",
@@ -420,6 +429,7 @@ async def _run_session(
     llm_model: str,
     ollama_host: str,
     hf_token: str | None,
+    workspace: Path,
     echo: bool,
     wake_word: str,
     wake_model_path: str | None,
@@ -457,15 +467,38 @@ async def _run_session(
         responder = echo_brain
         brain_label = "echo"
     else:
+        gate = ConfirmationGate(bus=event_bus, speak=speaker.speak)
+        registry = ToolRegistry(workspace=WorkspaceGuard(workspace), gate=gate)
+        register_core_tools(registry)
         provider = create_provider(
             provider=provider_name,
             model=llm_model,
             ollama_host=ollama_host,
             hf_token=hf_token,
         )
-        agent = Agent(provider=provider, bus=event_bus)
+        agent = Agent(provider=provider, tools=registry.to_agent_tools(), bus=event_bus)
 
         async def _agent_reply(text: str) -> str:
+            if is_undo_phrase(text):
+                snap = registry.undo.undo_last()
+                if snap is None:
+                    return "Nothing to undo."
+                return f"Undid the last {snap.tool_name} action."
+
+            project = parse_open_project_command(text)
+            if project is not None:
+                found = resolve_project_path(project)
+                if found is None:
+                    return f"I couldn't find a project folder named {project}."
+                registry.workspace.set_root(found)
+                # Strip the "open project X" prefix if the user chained another instruction.
+                if "," in text:
+                    remainder = text.split(",", 1)[1].strip()
+                    if remainder:
+                        reply = await agent.run(f"Workspace is now {found.name}. {remainder}")
+                        return reply.say
+                return f"Opened project {found.name}."
+
             reply = await agent.run(text)
             return reply.say
 
@@ -542,6 +575,13 @@ async def _run_session(
             stamp = datetime.now().strftime("%H:%M:%S")
             live.console.print(f"[dim]{stamp}[/dim] [bold yellow]barge-in[/bold yellow]")
 
+        async def _on_confirm(event: Event) -> None:
+            tool_name = str(event.payload.get("tool", "tool"))
+            summary = str(event.payload.get("summary", ""))
+            preview = str(event.payload.get("preview", "")).strip()
+            body = f"{summary}\n\n{preview}" if preview else summary
+            live.console.print(Panel(body, title=f"Confirm: {tool_name}", border_style="yellow"))
+
         async def _on_cancel(event: Event) -> None:
             stamp = datetime.now().strftime("%H:%M:%S")
             reason = str(event.payload.get("reason", "cancel"))
@@ -550,6 +590,7 @@ async def _run_session(
         event_bus.subscribe(EventType.STATE_CHANGE, _on_state)
         event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript)
         event_bus.subscribe(EventType.REPLY, _on_reply)
+        event_bus.subscribe(EventType.CONFIRM_REQUEST, _on_confirm)
         event_bus.subscribe(EventType.SPEAK, _on_speak)
         event_bus.subscribe(EventType.BARGE_IN, _on_barge_in)
         event_bus.subscribe(EventType.CANCEL, _on_cancel)
@@ -585,6 +626,10 @@ def run(
         None,
         help="LLM model name (defaults to config llm_model).",
     ),
+    workspace: str | None = typer.Option(
+        None,
+        help="Initial workspace root folder (defaults to current directory).",
+    ),
     echo: bool = typer.Option(False, help="Use legacy echo brain instead of the LLM agent."),
     wake_word: str | None = typer.Option(
         None,
@@ -618,6 +663,7 @@ def run(
                 llm_model=llm_model or settings.llm_model,
                 ollama_host=settings.ollama_host,
                 hf_token=settings.hf_token.get_secret_value() if settings.hf_token else None,
+                workspace=Path(workspace).expanduser() if workspace else Path.cwd(),
                 echo=echo,
                 wake_word=wake_word or settings.wake_word,
                 wake_model_path=wake_model_path or settings.wake_model_path,
