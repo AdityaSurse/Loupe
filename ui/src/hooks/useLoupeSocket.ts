@@ -1,0 +1,360 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  ConfirmPrompt,
+  DrawerTab,
+  FileEntry,
+  LoupeEvent,
+  TaskStep,
+  TranscriptLine,
+  VoiceState,
+} from "../types";
+
+export const API_BASE = "http://127.0.0.1:7420";
+export const WS_URL = "ws://127.0.0.1:7420/ws";
+
+function classifyArtifact(path: string): DrawerTab["kind"] {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".mp4") || lower.endsWith(".mov") || lower.endsWith(".mkv")) {
+    return "video";
+  }
+  if (lower.endsWith(".pptx") || lower.endsWith(".xlsx") || lower.endsWith(".docx")) {
+    return "office";
+  }
+  return "file";
+}
+
+function asVoiceState(value: unknown): VoiceState | null {
+  if (value === "idle" || value === "listening" || value === "thinking" || value === "speaking") {
+    return value;
+  }
+  return null;
+}
+
+export interface LoupeState {
+  connected: boolean;
+  voiceState: VoiceState;
+  micDbfs: number;
+  workspace: string | null;
+  transcripts: TranscriptLine[];
+  partialTranscript: string;
+  tasks: TaskStep[];
+  touchedFiles: Set<string>;
+  confirmPrompt: ConfirmPrompt | null;
+  drawerTabs: DrawerTab[];
+  activeDrawerId: string | null;
+  setActiveDrawerId: (id: string | null) => void;
+  openFile: (entry: FileEntry) => Promise<void>;
+  rootEntries: FileEntry[];
+  loadDirectory: (path: string) => Promise<FileEntry[]>;
+  refreshTree: () => Promise<void>;
+}
+
+export function useLoupeSocket(): LoupeState {
+  const [connected, setConnected] = useState(false);
+  const [voiceState, setVoiceState] = useState<VoiceState>("idle");
+  const [micDbfs, setMicDbfs] = useState(-60);
+  const [workspace, setWorkspace] = useState<string | null>(null);
+  const [transcripts, setTranscripts] = useState<TranscriptLine[]>([]);
+  const [partialTranscript, setPartialTranscript] = useState("");
+  const [tasks, setTasks] = useState<TaskStep[]>([]);
+  const [touchedFiles, setTouchedFiles] = useState<Set<string>>(() => new Set());
+  const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [drawerTabs, setDrawerTabs] = useState<DrawerTab[]>([]);
+  const [activeDrawerId, setActiveDrawerId] = useState<string | null>(null);
+  const [rootEntries, setRootEntries] = useState<FileEntry[]>([]);
+
+  const retryDelayRef = useRef(800);
+  const socketRef = useRef<WebSocket | null>(null);
+  const unmountedRef = useRef(false);
+
+  const loadDirectory = useCallback(async (path: string): Promise<FileEntry[]> => {
+    const res = await fetch(`${API_BASE}/files?path=${encodeURIComponent(path)}`);
+    if (!res.ok) return [];
+    const data = (await res.json()) as { kind: string; entries?: FileEntry[] };
+    return data.kind === "dir" && data.entries ? data.entries : [];
+  }, []);
+
+  const refreshTree = useCallback(async () => {
+    try {
+      const entries = await loadDirectory(".");
+      setRootEntries(entries);
+    } catch {
+      // Server may be starting up; reconnect loop will refresh on connect.
+    }
+  }, [loadDirectory]);
+
+  const upsertTab = useCallback((tab: DrawerTab) => {
+    setDrawerTabs((prev) => {
+      const idx = prev.findIndex((t) => t.id === tab.id);
+      if (idx >= 0) {
+        const next = [...prev];
+        next[idx] = tab;
+        return next;
+      }
+      return [tab, ...prev].slice(0, 12);
+    });
+    setActiveDrawerId(tab.id);
+  }, []);
+
+  const openFile = useCallback(
+    async (entry: FileEntry) => {
+      const kind = classifyArtifact(entry.path);
+      if (kind === "office" || kind === "video") {
+        upsertTab({
+          id: `file:${entry.path}`,
+          kind,
+          title: entry.name,
+          path: entry.path,
+          timestamp: Date.now(),
+        });
+        return;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/files?path=${encodeURIComponent(entry.path)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { content?: string };
+        upsertTab({
+          id: `file:${entry.path}`,
+          kind: "file",
+          title: entry.name,
+          path: entry.path,
+          content: data.content ?? "",
+          timestamp: Date.now(),
+        });
+      } catch {
+        // Ignore transient fetch errors.
+      }
+    },
+    [upsertTab],
+  );
+
+  const handleEvent = useCallback(
+    (event: LoupeEvent) => {
+      const payload = event.payload ?? {};
+      const now = event.timestamp ? event.timestamp * 1000 : Date.now();
+
+      switch (event.type) {
+        case "hello": {
+          const st = asVoiceState(payload.state);
+          if (st) setVoiceState(st);
+          if (typeof payload.workspace === "string") setWorkspace(payload.workspace);
+          void refreshTree();
+          break;
+        }
+        case "state_change": {
+          const st = asVoiceState(payload.to);
+          if (st) setVoiceState(st);
+          if (st === "idle") {
+            setPartialTranscript("");
+            setConfirmPrompt(null);
+          }
+          break;
+        }
+        case "mic_level": {
+          if (typeof payload.dbfs === "number") {
+            setMicDbfs(payload.dbfs);
+          }
+          break;
+        }
+        case "partial_transcript": {
+          setPartialTranscript(String(payload.text ?? ""));
+          break;
+        }
+        case "transcript": {
+          const text = String(payload.text ?? "").trim();
+          setPartialTranscript("");
+          if (text) {
+            setTranscripts((prev) => [
+              ...prev.slice(-40),
+              { id: `u_${now}_${prev.length}`, speaker: "user", text, timestamp: now },
+            ]);
+          }
+          setConfirmPrompt(null);
+          break;
+        }
+        case "speak": {
+          const text = String(payload.text ?? "").trim();
+          if (text) {
+            setTranscripts((prev) => [
+              ...prev.slice(-40),
+              { id: `l_${now}_${prev.length}`, speaker: "loupe", text, timestamp: now },
+            ]);
+          }
+          break;
+        }
+        case "reply": {
+          const show = String(payload.show ?? "").trim();
+          if (show.includes("```") || show.includes("@@")) {
+            upsertTab({
+              id: `reply:${now}`,
+              kind: show.includes("@@") ? "diff" : "file",
+              title: show.includes("@@") ? "Diff Preview" : "Details",
+              content: show,
+              diff: show.includes("@@") ? show : undefined,
+              timestamp: now,
+            });
+          }
+          break;
+        }
+        case "tool_call": {
+          const tool = String(payload.tool ?? "tool");
+          const args = (payload.arguments ?? {}) as Record<string, unknown>;
+          const argPath = typeof args.path === "string" ? args.path : undefined;
+          if (argPath) {
+            setTouchedFiles((prev) => new Set(prev).add(argPath));
+          }
+          const summary = argPath
+            ? argPath
+            : typeof args.command === "string"
+              ? args.command
+              : typeof args.query === "string"
+                ? args.query
+                : "";
+          setTasks((prev) => [
+            {
+              id: `t_${now}_${prev.length}`,
+              tool,
+              status: "running",
+              startedAt: now,
+              summary,
+            },
+            ...prev.slice(0, 39),
+          ]);
+          break;
+        }
+        case "tool_result": {
+          const tool = String(payload.tool ?? "tool");
+          const result = String(payload.result ?? "");
+          const isErr =
+            result.startsWith("Error") ||
+            result.startsWith("Refused") ||
+            result.startsWith("Blocked") ||
+            result.startsWith("Cancelled");
+          setTasks((prev) => {
+            const idx = prev.findIndex((t) => t.tool === tool && t.status === "running");
+            if (idx === -1) return prev;
+            const next = [...prev];
+            next[idx] = {
+              ...next[idx],
+              status: isErr ? "error" : "done",
+              durationMs: Math.max(1, Math.round(now - next[idx].startedAt)),
+              result,
+            };
+            return next;
+          });
+          void refreshTree();
+          break;
+        }
+        case "confirm_request": {
+          const tool = String(payload.tool ?? "action");
+          const preview = typeof payload.preview === "string" ? payload.preview : undefined;
+          setConfirmPrompt({
+            tool,
+            risk: String(payload.risk ?? "write"),
+            summary: String(payload.summary ?? "Confirm this action?"),
+            preview,
+          });
+          if (preview && (preview.includes("@@") || preview.startsWith("---") || preview.startsWith("+++"))) {
+            upsertTab({
+              id: `diff:${tool}`,
+              kind: "diff",
+              title: `Diff • ${tool}`,
+              diff: preview,
+              timestamp: now,
+            });
+          }
+          break;
+        }
+        case "file_created": {
+          const filePath = String(payload.path ?? payload.name ?? "");
+          const name = String(payload.name ?? filePath.split("/").pop() ?? "output");
+          if (filePath) {
+            setTouchedFiles((prev) => new Set(prev).add(filePath).add(name));
+            const kind = classifyArtifact(name);
+            upsertTab({
+              id: `file:${filePath}`,
+              kind,
+              title: name,
+              path: filePath,
+              timestamp: now,
+            });
+          }
+          void refreshTree();
+          break;
+        }
+        case "cancel":
+        case "barge_in": {
+          setConfirmPrompt(null);
+          break;
+        }
+        default:
+          break;
+      }
+    },
+    [refreshTree, upsertTab],
+  );
+
+  useEffect(() => {
+    unmountedRef.current = false;
+    let timer: number | undefined;
+
+    const connect = () => {
+      if (unmountedRef.current) return;
+      const ws = new WebSocket(WS_URL);
+      socketRef.current = ws;
+
+      ws.onopen = () => {
+        setConnected(true);
+        retryDelayRef.current = 800;
+      };
+
+      ws.onmessage = (evt) => {
+        try {
+          const parsed = JSON.parse(String(evt.data)) as LoupeEvent;
+          handleEvent(parsed);
+        } catch {
+          // Ignore malformed event frames.
+        }
+      };
+
+      ws.onclose = () => {
+        setConnected(false);
+        if (!unmountedRef.current) {
+          const delay = retryDelayRef.current;
+          retryDelayRef.current = Math.min(5000, Math.round(delay * 1.6));
+          timer = window.setTimeout(connect, delay);
+        }
+      };
+
+      ws.onerror = () => {
+        ws.close();
+      };
+    };
+
+    connect();
+    return () => {
+      unmountedRef.current = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      socketRef.current?.close();
+    };
+  }, [handleEvent]);
+
+  return {
+    connected,
+    voiceState,
+    micDbfs,
+    workspace,
+    transcripts,
+    partialTranscript,
+    tasks,
+    touchedFiles,
+    confirmPrompt,
+    drawerTabs,
+    activeDrawerId,
+    setActiveDrawerId,
+    openFile,
+    rootEntries,
+    loadDirectory,
+    refreshTree,
+  };
+}
