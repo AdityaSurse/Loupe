@@ -309,6 +309,11 @@ class UndoManager:
         """Number of available undo snapshots."""
         return len(self._stack)
 
+    @property
+    def last_snapshot(self) -> UndoSnapshot | None:
+        """Most recent undo snapshot, if any."""
+        return self._stack[-1] if self._stack else None
+
     def snapshot(self, tool_name: str, paths: list[Path]) -> UndoSnapshot | None:
         """Save current contents (or non-existence) of ``paths`` before mutation."""
         if not paths:

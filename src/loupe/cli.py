@@ -46,6 +46,11 @@ from loupe.tools import (
     register_core_tools,
     resolve_project_path,
 )
+from loupe.tools.office import (
+    is_open_it_phrase,
+    open_output_file,
+    register_office_tools,
+)
 
 app = typer.Typer(
     name="loupe",
@@ -470,6 +475,8 @@ async def _run_session(
         gate = ConfirmationGate(bus=event_bus, speak=speaker.speak)
         registry = ToolRegistry(workspace=WorkspaceGuard(workspace), gate=gate)
         register_core_tools(registry)
+        register_office_tools(registry, use_workspace_output=True)
+        last_created_file: Path | None = None
         provider = create_provider(
             provider=provider_name,
             model=llm_model,
@@ -479,6 +486,10 @@ async def _run_session(
         agent = Agent(provider=provider, tools=registry.to_agent_tools(), bus=event_bus)
 
         async def _agent_reply(text: str) -> str:
+            nonlocal last_created_file
+            if is_open_it_phrase(text) and last_created_file is not None:
+                return open_output_file(last_created_file)
+
             if is_undo_phrase(text):
                 snap = registry.undo.undo_last()
                 if snap is None:
@@ -500,6 +511,9 @@ async def _run_session(
                 return f"Opened project {found.name}."
 
             reply = await agent.run(text)
+            last_snap = registry.undo.last_snapshot
+            if last_snap is not None and last_snap.backups:
+                last_created_file = last_snap.backups[0].path
             return reply.say
 
         responder = _agent_reply
