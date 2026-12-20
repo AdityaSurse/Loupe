@@ -66,7 +66,13 @@ def play_wake_chime(sample_rate: int = SAMPLE_RATE) -> None:
 
 
 ReplyHandler = Callable[[str], Awaitable[str | None]]
-SpeakHandler = Callable[[str], Awaitable[None]]
+SpeakHandler = Callable[[str], Awaitable[bool | None]]
+StopSpeakHandler = Callable[[], None]
+
+
+async def echo_brain(text: str) -> str:
+    """Temporary echo responder used to test the full hands-free voice loop end to end."""
+    return f"You said: {text}"
 
 
 class Session:
@@ -89,12 +95,14 @@ class Session:
         chime: Callable[[], None] = play_wake_chime,
         on_transcript: ReplyHandler | None = None,
         on_speak: SpeakHandler | None = None,
+        on_stop_speaking: StopSpeakHandler | None = None,
     ) -> None:
         self.bus = bus
         self.follow_up_s = follow_up_s
         self._chime = chime
         self._on_transcript = on_transcript
         self._on_speak = on_speak
+        self._on_stop_speaking = on_stop_speaking
 
         self._state: SessionState = SessionState.IDLE
         self._follow_up_task: asyncio.Task[None] | None = None
@@ -169,8 +177,23 @@ class Session:
         )
         return True
 
+    def _stop_audio(self) -> None:
+        if self._on_stop_speaking is not None:
+            self._on_stop_speaking()
+
+    async def barge_in(self, *, reason: str = "speech_start") -> None:
+        """Stop playback immediately and switch from ``SPEAKING`` back to ``LISTENING``."""
+        if self._state != SessionState.SPEAKING:
+            return
+        self._stop_audio()
+        self._cancel_turn()
+        self._cancel_follow_up()
+        await self.bus.emit(EventType.BARGE_IN, source="session", reason=reason)
+        await self.transition(SessionState.LISTENING, reason="barge_in")
+
     async def cancel(self, *, reason: str = "cancel") -> None:
         """Abort the active task from any state and return immediately to ``IDLE``."""
+        self._stop_audio()
         self._cancel_follow_up()
         self._cancel_turn()
         await self.bus.emit(EventType.CANCEL, source="session", reason=reason)
@@ -178,9 +201,10 @@ class Session:
             await self.transition(SessionState.IDLE, reason=reason)
 
     async def start_speaking(self, text: str) -> None:
-        """Transition into ``SPEAKING`` and emit ``speak`` for the mouth subsystem."""
+        """Transition into ``SPEAKING`` and emit ``speak`` when no speaker handler owns it."""
         await self.transition(SessionState.SPEAKING, reason="answer_ready")
-        await self.bus.emit(EventType.SPEAK, source="session", text=text)
+        if self._on_speak is None:
+            await self.bus.emit(EventType.SPEAK, source="session", text=text)
 
     async def finish_speaking(self) -> None:
         """Leave ``SPEAKING`` into ``LISTENING`` and open the follow-up window."""
@@ -199,6 +223,8 @@ class Session:
     async def _handle_speech_start(self, _event: Event) -> None:
         if self._state == SessionState.LISTENING:
             self._cancel_follow_up()
+        elif self._state == SessionState.SPEAKING:
+            await self.barge_in(reason="speech_start")
 
     async def _handle_transcript(self, event: Event) -> None:
         text = str(event.payload.get("text", "")).strip()
