@@ -48,6 +48,7 @@ from loupe.metrics import LatencyTracker
 from loupe.mouth import Speaker, create_tts_backend
 from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST, create_app, serve_app
 from loupe.session import Session, SessionState, echo_brain
+from loupe.setup_wizard import run_setup
 from loupe.tools import (
     ConfirmationGate,
     DictationSession,
@@ -847,6 +848,52 @@ def run(
         )
     except KeyboardInterrupt:
         console.print("\n[dim]Stopped Loupe.[/dim]")
+
+
+@app.command()
+def setup(
+    skip_downloads: bool = typer.Option(
+        False,
+        help="Skip downloading Whisper, Piper, wake-word, and Ollama models.",
+    ),
+    non_interactive: bool = typer.Option(
+        False,
+        help="Do not prompt interactively for HF_TOKEN.",
+    ),
+) -> None:
+    """First-run wizard: check mic, download models, pull Ollama LLM, and save HF_TOKEN."""
+    settings = load_settings()
+    configure_logging(settings.log_level)
+
+    hf_token: str | None = None
+    if not non_interactive:
+        hf_token = typer.prompt(
+            "Hugging Face HF_TOKEN (press Enter to skip for local-only mode)",
+            default="",
+            hide_input=True,
+            show_default=False,
+        )
+
+    results = run_setup(skip_downloads=skip_downloads, hf_token=hf_token)
+
+    table = Table(title=f"Loupe Setup (v{__version__})", show_lines=False)
+    table.add_column("Step", style="bold cyan", no_wrap=True)
+    table.add_column("Status", justify="center", no_wrap=True)
+    table.add_column("Details")
+
+    styles = {
+        "OK": "bold green",
+        "SKIP": "dim",
+        "WARN": "bold yellow",
+        "FAIL": "bold red",
+    }
+    for item in results:
+        style = styles.get(item.status, "white")
+        table.add_row(item.step, f"[{style}]{item.status}[/{style}]", item.details)
+
+    console.print(table)
+    if any(item.status == "FAIL" for item in results):
+        raise typer.Exit(code=1)
 
 
 @app.command()

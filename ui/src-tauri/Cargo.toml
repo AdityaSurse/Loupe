@@ -1,6 +1,6 @@
 [package]
 name = "loupe-desktop"
-version = "0.1.0"
+version = "1.0.0"
 description = "Loupe — voice-first AI agent desktop shell"
 edition = "2021"
 

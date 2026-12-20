@@ -7,17 +7,18 @@
 *Successor to **Lathe**, rebuilt from the ground up for hands-free control with an Antigravity-style desktop UI.*
 
 <p>
+  <img src="https://img.shields.io/badge/Version-1.0.0-7C3AED?style=for-the-badge" alt="Version 1.0.0" />
   <img src="https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11" />
   <img src="https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge" alt="MIT License" />
   <img src="https://img.shields.io/badge/Platform-macOS-111827?style=for-the-badge&logo=apple&logoColor=white" alt="macOS" />
 </p>
 
 <p>
+  <a href="#install">Install</a> •
   <a href="#what-loupe-does">What Loupe Does</a> •
   <a href="#architecture">Architecture</a> •
-  <a href="#tech-stack">Tech Stack</a> •
-  <a href="#project-structure">Structure</a> •
-  <a href="#roadmap">Roadmap</a> •
+  <a href="#commands">Commands</a> •
+  <a href="#troubleshooting">Troubleshooting</a> •
   <a href="#safety">Safety</a>
 </p>
 
@@ -25,8 +26,51 @@
 
 ---
 
-> **Phase 1 — Documentation & Repository Foundation (`v0.1.0`)**  
-> This repository currently defines the architecture, design system, roadmap, and safety contract for Loupe. Implementation begins in Phase 2.
+<div align="center">
+  <!-- Replace docs/assets/loupe-demo.gif with a recorded demo once captured -->
+  <p><em><strong>Demo Preview Placeholder</strong> — drop a recorded screen capture at <code>docs/assets/loupe-demo.gif</code> to showcase the voice orb, live transcript, diff confirm card, and Office/video previews.</em></p>
+</div>
+
+---
+
+## Install
+
+### System Prerequisites (macOS)
+
+```bash
+brew install ffmpeg portaudio ripgrep
+```
+
+Install [Ollama](https://ollama.com) if running fully local LLMs/VLMs.
+
+### From PyPI
+
+```bash
+pip install loupe-agent                      # core voice + agent + file/shell/git tools
+pip install "loupe-agent[office]"            # + python-pptx, openpyxl, python-docx
+pip install "loupe-agent[vision]"            # + mss, Pillow, ChromaDB video index
+pip install "loupe-agent[all]"               # everything
+```
+
+### From Source
+
+```bash
+git clone https://github.com/your-org/loupe.git
+cd loupe
+python3.11 -m venv .venv
+source .venv/bin/activate
+make install
+cp .env.example .env
+loupe setup                                  # checks mic, pulls models, optional HF_TOKEN
+loupe doctor                                 # verify Python, ffmpeg, PortAudio, mic, Ollama
+```
+
+### Desktop App (macOS `.dmg`)
+
+```bash
+make build-ui                                # builds ui/dist/ with React + Vite + Tailwind
+make build-dmg                               # packages Tauri .dmg (requires Rust / cargo)
+```
 
 ---
 
@@ -299,29 +343,71 @@ loupe/
 
 ---
 
+## Commands
+
+### CLI Commands
+
+| Command | Description |
+| :--- | :--- |
+| `loupe setup` | First-run wizard: checks mic permission, downloads Whisper, Piper, and wake-word models, pulls the Ollama model, and optionally saves `HF_TOKEN`. |
+| `loupe doctor` | Prints a coloured pass/fail table for Python, `ffmpeg`, PortAudio, microphone access, and Ollama connectivity. |
+| `loupe listen-test` | Shows a live microphone dBFS/VAD level meter and logs `speech_start` / `speech_end`. |
+| `loupe hear` | Listens on the mic and prints transcribed speech (`--model`, `--backend`, `--once`). |
+| `loupe run` | Starts the hands-free voice loop **and** the localhost FastAPI + WebSocket server (`127.0.0.1:7420`). Supports `--provider ollama\|hf`, `--llm-model`, `--voice`, `--tts`, `--workspace`, `--port`, `--no-server`, `--echo`. |
+| `loupe version` | Prints the installed `loupe-agent` version (`1.0.0`). |
+
+### Key Voice Commands
+
+| Say | Action |
+| :--- | :--- |
+| *"Hey Jarvis"* (or custom `hey_loupe.onnx`) | Wake Loupe and open the mic with a chime. |
+| *"Open project lathe"* | Switch the active workspace root to `lathe`. |
+| *"Start dictating"* / *"Stop dictating"* | Dictate directly into the open file/doc with spoken symbol conversion. |
+| *"Undo that"* / *"Redo that"* | Restore or re-apply the last file write snapshot. |
+| *"Remember that tests use pytest"* | Append a persistent note to workspace `LOUPE.md`. |
+| *"What did we do yesterday?"* | Summarize the previous session from `~/.loupe/loupe.db`. |
+| *"Continue where we left off"* | Reload the previous session's compacted context. |
+| *"Look at my screen"* / *"What's this error?"* | Capture the screen (1280 px) and inspect it with the vision model. |
+| *"Confirm"* / *"Yes, do it"* | Approve a pending `WRITE` or `DESTRUCTIVE` action. |
+| *"Stop"* / *"Cancel"* / *"Never mind"* | Abort the active task from any state and return to `IDLE`. |
+| *"Open it"* | Open the most recently created `.pptx`, `.xlsx`, or `.docx` file. |
+
+---
+
+## Troubleshooting
+
+- **Microphone denied or not detected** — Grant access in **System Settings → Privacy & Security → Microphone** for Terminal / Loupe, then re-run `loupe doctor`.
+- **`PortAudio` or `ffmpeg` missing** — Install via Homebrew: `brew install portaudio ffmpeg ripgrep`.
+- **Ollama unreachable** — Ensure the Ollama desktop app or `ollama serve` is running on `http://127.0.0.1:11434`.
+- **Piper voice missing** — If `models/<voice>.onnx` is not present, Loupe automatically falls back to macOS `say`. Run `loupe setup` to download it.
+- **Hugging Face rate limit (`429`) or auth error (`401`)** — Check `HF_TOKEN` in `.env` or switch to local Ollama with `loupe run --provider ollama`.
+- **Editable install `ModuleNotFoundError: No module named 'loupe'` on macOS** — If macOS applies the `UF_HIDDEN` flag inside `.venv/` under `~/Documents/`, run `PYTHONPATH=src .venv/bin/loupe doctor` or clear the flag with `chflags nohidden .venv/lib/python3.11/site-packages/__editable__.loupe_agent-*.pth`.
+
+---
+
 ## Roadmap
 
-17 focused phases from foundation (`v0.1.0`) to production release (`v1.0.0`).
+17 focused phases from foundation (`v0.1.0`) to production release (`v1.0.0`). See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 
 | Phase | Tag | Milestone | Status |
 | :---: | :---: | :--- | :---: |
 | 1 | `v0.1.0` | Repo foundation, architecture, README & `.gitignore` | Done |
-| 2 | `v0.1.1` | Audio capture & neural VAD (`sounddevice` + `silero-vad`) | Planned |
-| 3 | `v0.1.2` | Local wake-word detection (`openWakeWord`) | Planned |
-| 4 | `v0.2.0` | Speech-to-text (`faster-whisper` & `mlx-whisper` on Apple Silicon) | Planned |
-| 5 | `v0.2.1` | Offline speech synthesis (`Piper TTS`) & instant barge-in | Planned |
-| 6 | `v0.3.0` | Voice state machine (`Idle` → `Wake` → `Listening` → `Thinking` → `Acting` → `Speaking`) | Planned |
-| 7 | `v0.4.0` | Brain planner & local model routing (`Ollama` + Hugging Face LLMs) | Planned |
-| 8 | `v0.4.1` | Safety gate & spoken `"confirm"` protocol | Planned |
-| 9 | `v0.5.0` | Core developer tools — filesystem & shell execution | Planned |
-| 10 | `v0.5.1` | Office document tools — `python-pptx`, `openpyxl`, `python-docx` | Planned |
-| 11 | `v0.6.0` | Persistent memory & embeddings (`ChromaDB`) | Planned |
-| 12 | `v0.7.0` | Screen vision — active window capture & visual grounding | Planned |
-| 13 | `v0.8.0` | Video ingestion pipeline — `ffmpeg` scenes, Whisper, VLM captions | Planned |
-| 14 | `v0.8.1` | Video retrieval tools — `search`, `look`, and `clip` | Planned |
-| 15 | `v0.9.0` | Backend event bridge — `FastAPI` + `WebSocket` | Planned |
-| 16 | `v0.9.1` | Desktop UI — `React` + `Vite` + `Tailwind` + `Tauri` | Planned |
-| 17 | `v1.0.0` | End-to-end evaluation, latency tuning, polish & first stable release | Planned |
+| 2 | `v0.1.1` | Python skeleton, config, async event bus, Rich logs, `loupe doctor` | Done |
+| 3 | `v0.1.2` | Audio capture & neural VAD (`sounddevice` + `silero-vad`) | Done |
+| 4 | `v0.2.0` | Speech-to-text (`mlx-whisper` on Apple Silicon & `faster-whisper` int8) | Done |
+| 5 | `v0.2.1` | Wake word (`openWakeWord`) & conversation state machine (`loupe run`) | Done |
+| 6 | `v0.3.0` | Speech synthesis (`Piper TTS` + macOS `say` fallback) & barge-in | Done |
+| 7 | `v0.4.0` | Brain planner & providers (`Ollama` + Hugging Face) with `say`/`show` | Done |
+| 8 | `v0.4.1` | `@tool` decorator, spoken confirmation gate, workspace guard, undo & audit | Done |
+| 9 | `v0.5.0` | Core developer tools — files, ripgrep, unified diffs, shell & git | Done |
+| 10 | `v0.5.1` | Office tools — `python-pptx`, `openpyxl`, `python-docx` | Done |
+| 11 | `v0.6.0` | Spoken reference resolution, dictation mode, undo/redo & edit summaries | Done |
+| 12 | `v0.7.0` | Screen & cached video vision (`mss`, `ffmpeg`, VLM, ChromaDB) | Done |
+| 13 | `v0.8.0` | SQLite memory, `LOUPE.md` notes, session recall & compaction | Done |
+| 14 | `v0.8.1` | FastAPI + WebSocket server bound strictly to `127.0.0.1:7420` | Done |
+| 15 | `v0.9.0` | Antigravity-style React + Vite + Tailwind + Tauri desktop UI | Done |
+| 16 | `v0.9.1` | Coverage (80%+), 20 voice evals, failure handling, CI & latency tracker | Done |
+| 17 | `v1.0.0` | `loupe setup`, PyPI extras, `CHANGELOG.md`, release CI & `v1.0.0` | Done |
 
 ---
 
