@@ -35,6 +35,14 @@ from loupe.ears import (
 )
 from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
+from loupe.memory import (
+    MemoryStore,
+    append_project_note,
+    is_continue_session_phrase,
+    is_yesterday_summary_phrase,
+    load_project_notes,
+    parse_remember_command,
+)
 from loupe.mouth import Speaker, create_tts_backend
 from loupe.session import Session, SessionState, echo_brain
 from loupe.tools import (
@@ -489,10 +497,48 @@ async def _run_session(
             ollama_host=ollama_host,
             hf_token=hf_token,
         )
-        agent = Agent(provider=provider, tools=registry.to_agent_tools(), bus=event_bus)
+        memory = MemoryStore()
+        session_id = memory.start_session(workspace)
+        project_notes = load_project_notes(workspace)
+        agent = Agent(
+            provider=provider,
+            tools=registry.to_agent_tools(),
+            project_notes=project_notes,
+            bus=event_bus,
+        )
 
         async def _agent_reply(text: str) -> str:
             nonlocal last_created_file
+            memory.add_message(session_id, "user", text)
+
+            note = parse_remember_command(text)
+            if note is not None:
+                append_project_note(registry.workspace.root, note)
+                agent.project_notes = load_project_notes(registry.workspace.root)
+                reply_text = "Got it. I saved that to LOUPE.md."
+                memory.add_message(session_id, "assistant", reply_text)
+                return reply_text
+
+            if is_yesterday_summary_phrase(text):
+                summary = memory.summarize_last_session(exclude_session_id=session_id)
+                if summary is None:
+                    return "No previous session recorded yet."
+                await event_bus.emit(
+                    EventType.REPLY,
+                    source="memory",
+                    say=summary.say,
+                    show=summary.show,
+                )
+                return summary.say
+
+            if is_continue_session_phrase(text):
+                resumed = memory.load_context_for_resume(exclude_session_id=session_id)
+                if resumed is None:
+                    return "No previous session to continue."
+                prev_session, prev_history = resumed
+                agent.load_history(prev_history)
+                return f"Reloaded your last session in {prev_session.project}. What's next?"
+
             if is_stop_dictating_phrase(text) and dictation.active:
                 return dictation.stop()
 
@@ -531,6 +577,7 @@ async def _run_session(
                 if found is None:
                     return f"I couldn't find a project folder named {project}."
                 registry.workspace.set_root(found)
+                agent.project_notes = load_project_notes(found)
                 # Strip the "open project X" prefix if the user chained another instruction.
                 if "," in text:
                     remainder = text.split(",", 1)[1].strip()
@@ -547,10 +594,12 @@ async def _run_session(
                 prompt = f"{text} [resolved reference: {hint}]"
 
             reply = await agent.run(prompt)
+            memory.add_message(session_id, "assistant", reply.say)
             last_snap = registry.undo.last_snapshot
             if last_snap is not None and last_snap.backups:
                 last_created_file = last_snap.backups[0].path
                 context.record_file(last_created_file, created=not last_snap.backups[0].existed)
+                memory.record_file_touch(session_id, last_created_file, action=last_snap.tool_name)
             return reply.say
 
         responder = _agent_reply

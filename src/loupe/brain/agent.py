@@ -12,6 +12,7 @@ from loupe.brain.providers import ChatMessage, LLMProvider, ToolCall, ToolSchema
 from loupe.events import EventBus, EventType
 from loupe.events import bus as default_bus
 from loupe.log import get_logger
+from loupe.memory.store import DEFAULT_KEEP_LAST, compact_history
 from loupe.mouth.tts import sanitize_for_speech
 
 logger = get_logger(__name__)
@@ -113,12 +114,16 @@ class Agent:
         tools: dict[str, ToolSpec] | None = None,
         system_prompt: str = SYSTEM_PROMPT,
         max_steps: int = MAX_STEPS,
+        keep_last_messages: int = DEFAULT_KEEP_LAST,
+        project_notes: str = "",
         bus: EventBus | None = default_bus,
     ) -> None:
         self.provider = provider
         self.tools: dict[str, ToolSpec] = dict(tools) if tools else {}
         self.system_prompt = system_prompt
         self.max_steps = max_steps
+        self.keep_last_messages = keep_last_messages
+        self.project_notes = project_notes
         self.bus = bus
         self.history: list[ChatMessage] = []
 
@@ -126,8 +131,16 @@ class Agent:
         """Clear accumulated conversation history."""
         self.history.clear()
 
+    def load_history(self, messages: list[ChatMessage]) -> None:
+        """Replace current history with restored messages (e.g. from last session)."""
+        self.history = list(messages)
+
     def _build_messages(self) -> list[ChatMessage]:
-        return [{"role": "system", "content": self.system_prompt}, *self.history]
+        prompt = self.system_prompt
+        if self.project_notes.strip():
+            prompt = f"{prompt}\n\nProject notes (LOUPE.md):\n{self.project_notes.strip()}"
+        compacted = compact_history(self.history, keep_last=self.keep_last_messages)
+        return [{"role": "system", "content": prompt}, *compacted]
 
     def _tool_schemas(self) -> list[ToolSchema] | None:
         if not self.tools:
