@@ -27,6 +27,7 @@ class EventType(StrEnum):
     TOOL_CALL = "tool_call"
     TOOL_RESULT = "tool_result"
     CONFIRM_REQUEST = "confirm_request"
+    REPLY = "reply"
     SPEAK = "speak"
     BARGE_IN = "barge_in"
     CANCEL = "cancel"

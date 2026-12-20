@@ -17,10 +17,12 @@ from pathlib import Path
 
 import typer
 from rich.live import Live
+from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
 from loupe import __version__
+from loupe.brain import Agent, create_provider
 from loupe.config import load_settings
 from loupe.ears import (
     MicStream,
@@ -414,6 +416,10 @@ async def _run_session(
     backend: str,
     voice: str,
     tts_backend_name: str,
+    provider_name: str,
+    llm_model: str,
+    ollama_host: str,
+    hf_token: str | None,
     echo: bool,
     wake_word: str,
     wake_model_path: str | None,
@@ -446,10 +452,30 @@ async def _run_session(
     stt = SpeechToText(backend=stt_backend, bus=event_bus)
     tts_backend = create_tts_backend(voice=voice, backend=tts_backend_name)
     speaker = Speaker(backend=tts_backend, bus=event_bus)
+
+    if echo:
+        responder = echo_brain
+        brain_label = "echo"
+    else:
+        provider = create_provider(
+            provider=provider_name,
+            model=llm_model,
+            ollama_host=ollama_host,
+            hf_token=hf_token,
+        )
+        agent = Agent(provider=provider, bus=event_bus)
+
+        async def _agent_reply(text: str) -> str:
+            reply = await agent.run(text)
+            return reply.say
+
+        responder = _agent_reply
+        brain_label = f"{provider.name}:{provider.model}"
+
     session = Session(
         bus=event_bus,
         follow_up_s=follow_up_s,
-        on_transcript=echo_brain if echo else None,
+        on_transcript=responder,
         on_speak=speaker.speak,
         on_stop_speaking=speaker.stop,
     )
@@ -458,7 +484,8 @@ async def _run_session(
     console.print(
         f"[bold cyan]Loupe run[/bold cyan] — wake=[bold]{wake.label}[/bold], "
         f"stt=[bold]{stt_backend.name}[/bold] ({model}), "
-        f"tts=[bold]{tts_backend.name}[/bold], echo={echo}, follow-up={follow_up_s:.0f}s. "
+        f"brain=[bold]{brain_label}[/bold], "
+        f"tts=[bold]{tts_backend.name}[/bold], follow-up={follow_up_s:.0f}s. "
         "Press [bold]Ctrl+C[/bold] to stop."
     )
 
@@ -501,6 +528,11 @@ async def _run_session(
             live.console.print(f"[dim]{stamp}[/dim] [green]heard:[/green] {last_transcript}")
             _refresh()
 
+        async def _on_reply(event: Event) -> None:
+            show = str(event.payload.get("show", "")).strip()
+            if show:
+                live.console.print(Panel(show, title="Loupe (screen)", border_style="blue"))
+
         async def _on_speak(event: Event) -> None:
             stamp = datetime.now().strftime("%H:%M:%S")
             text = str(event.payload.get("text", ""))
@@ -517,6 +549,7 @@ async def _run_session(
 
         event_bus.subscribe(EventType.STATE_CHANGE, _on_state)
         event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript)
+        event_bus.subscribe(EventType.REPLY, _on_reply)
         event_bus.subscribe(EventType.SPEAK, _on_speak)
         event_bus.subscribe(EventType.BARGE_IN, _on_barge_in)
         event_bus.subscribe(EventType.CANCEL, _on_cancel)
@@ -547,7 +580,12 @@ def run(
         help="Piper voice name or .onnx path (defaults to config voice).",
     ),
     tts: str = typer.Option("auto", help="TTS backend: auto, piper, or say."),
-    echo: bool = typer.Option(True, help="Enable temporary echo brain for end-to-end voice tests."),
+    provider: str = typer.Option("ollama", help="LLM provider: ollama or hf."),
+    llm_model: str | None = typer.Option(
+        None,
+        help="LLM model name (defaults to config llm_model).",
+    ),
+    echo: bool = typer.Option(False, help="Use legacy echo brain instead of the LLM agent."),
     wake_word: str | None = typer.Option(
         None,
         help="openWakeWord built-in model name (defaults to config wake_word).",
@@ -576,6 +614,10 @@ def run(
                 backend=backend,
                 voice=voice or settings.voice,
                 tts_backend_name=tts,
+                provider_name=provider,
+                llm_model=llm_model or settings.llm_model,
+                ollama_host=settings.ollama_host,
+                hf_token=settings.hf_token.get_secret_value() if settings.hf_token else None,
                 echo=echo,
                 wake_word=wake_word or settings.wake_word,
                 wake_model_path=wake_model_path or settings.wake_model_path,
