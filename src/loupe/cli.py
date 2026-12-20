@@ -22,7 +22,14 @@ from rich.text import Text
 
 from loupe import __version__
 from loupe.config import load_settings
-from loupe.ears import MicStream, UtteranceRecorder, VoiceActivityDetector, frame_dbfs
+from loupe.ears import (
+    MicStream,
+    SpeechToText,
+    UtteranceRecorder,
+    VoiceActivityDetector,
+    create_stt_backend,
+    frame_dbfs,
+)
 from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
 
@@ -292,6 +299,86 @@ def listen_test(
         )
     except KeyboardInterrupt:
         console.print("\n[dim]Stopped listen-test.[/dim]")
+
+
+async def _run_hear(
+    *,
+    model: str,
+    backend: str,
+    silence_ms: int,
+    pre_roll_ms: int,
+    threshold: float,
+    device: str | None,
+    once: bool,
+) -> None:
+    parsed_device: int | str | None = device
+    if device is not None and device.isdigit():
+        parsed_device = int(device)
+
+    event_bus = EventBus()
+    vad = VoiceActivityDetector(
+        threshold=threshold,
+        silence_ms=silence_ms,
+        pre_roll_ms=pre_roll_ms,
+        bus=event_bus,
+    )
+    recorder = UtteranceRecorder(vad)
+    stt_backend = create_stt_backend(model=model, backend=backend)
+    stt = SpeechToText(backend=stt_backend, bus=event_bus)
+
+    async def _on_transcript(event: Event) -> None:
+        stamp = datetime.now().strftime("%H:%M:%S")
+        text = event.payload.get("text", "")
+        lang = event.payload.get("language", "en")
+        dur = event.payload.get("duration", 0.0)
+        console.print(
+            f"[dim]{stamp}[/dim] [bold green]{text}[/bold green] [dim]({lang}, {dur:.2f}s)[/dim]"
+        )
+
+    event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript)
+
+    console.print(
+        f"[bold cyan]Loupe hear[/bold cyan] — backend=[bold]{stt_backend.name}[/bold], "
+        f"model=[bold]{model}[/bold]. Speak now; press [bold]Ctrl+C[/bold] to stop."
+    )
+
+    async with MicStream(device=parsed_device) as mic:
+        async for _ in stt.transcribe_utterances(mic, recorder):
+            if once:
+                return
+
+
+@app.command()
+def hear(
+    model: str | None = typer.Option(
+        None,
+        help="Whisper model size (defaults to config stt_model).",
+    ),
+    backend: str = typer.Option("auto", help="STT backend: auto, mlx, or faster."),
+    silence_ms: int = typer.Option(700, help="Trailing silence in ms to end an utterance."),
+    pre_roll_ms: int = typer.Option(300, help="Pre-roll buffer in ms kept before speech_start."),
+    threshold: float = typer.Option(0.5, help="Silero VAD speech probability threshold."),
+    device: str | None = typer.Option(None, help="Optional input device index or name."),
+    once: bool = typer.Option(False, help="Exit after transcribing one utterance."),
+) -> None:
+    """Listen on the microphone and print transcribed speech."""
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    resolved_model = model or settings.stt_model
+    try:
+        asyncio.run(
+            _run_hear(
+                model=resolved_model,
+                backend=backend,
+                silence_ms=silence_ms,
+                pre_roll_ms=pre_roll_ms,
+                threshold=threshold,
+                device=device,
+                once=once,
+            )
+        )
+    except KeyboardInterrupt:
+        console.print("\n[dim]Stopped hear.[/dim]")
 
 
 @app.command()

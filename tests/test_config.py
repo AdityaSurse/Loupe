@@ -36,7 +36,7 @@ def test_defaults_when_no_files_present(
     assert settings.ollama_host == "http://127.0.0.1:11434"
     assert settings.llm_model == "qwen2.5:7b"
     assert settings.vlm_model == "qwen2.5vl:7b"
-    assert settings.stt_model == "mlx-community/whisper-small-mlx"
+    assert settings.stt_model == "small.en"
     assert settings.wake_word == "hey_loupe"
     assert settings.voice == "en_US-lessac-medium"
     assert settings.log_level == "INFO"
