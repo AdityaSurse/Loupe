@@ -155,6 +155,7 @@ def _default_summary(name: str, risk: RiskLevel, arguments: dict[str, Any]) -> s
 
 
 SummaryFn = Callable[[dict[str, Any]], str]
+PreviewFn = Callable[[dict[str, Any]], str]
 PathsFn = Callable[[dict[str, Any]], list[str | Path]]
 
 
@@ -168,6 +169,7 @@ class ToolDefinition:
     schema: ToolSchema
     fn: Callable[..., Any]
     summarize: SummaryFn | None = None
+    preview: PreviewFn | None = None
     touched_paths: PathsFn | None = None
 
     def format_summary(self, arguments: dict[str, Any]) -> str:
@@ -175,6 +177,12 @@ class ToolDefinition:
         if self.summarize is not None:
             return self.summarize(arguments)
         return _default_summary(self.name, self.risk, arguments)
+
+    def format_preview(self, arguments: dict[str, Any]) -> str | None:
+        """Return optional screen-only preview (e.g. a unified diff) before confirm."""
+        if self.preview is not None:
+            return self.preview(arguments)
+        return None
 
     async def invoke(self, arguments: dict[str, Any]) -> str:
         """Execute the wrapped sync or async function and stringify the result."""
@@ -193,6 +201,7 @@ def tool(
     description: str | None = None,
     risk: RiskLevel = RiskLevel.READ,
     summarize: SummaryFn | None = None,
+    preview: PreviewFn | None = None,
     touched_paths: PathsFn | None = None,
 ) -> Any:
     """Decorate a typed Python function so the LLM can call it with safety metadata."""
@@ -209,6 +218,7 @@ def tool(
             schema=schema,
             fn=func,
             summarize=summarize,
+            preview=preview,
             touched_paths=touched_paths,
         )
         func.__loupe_tool__ = defn  # type: ignore[attr-defined]
@@ -232,6 +242,14 @@ class WorkspaceGuard:
 
     def __init__(self, root: str | Path) -> None:
         self.root: Path = Path(root).expanduser().resolve()
+
+    def set_root(self, root: str | Path) -> Path:
+        """Switch the active workspace root directory."""
+        resolved = Path(root).expanduser().resolve()
+        if not resolved.is_dir():
+            raise FileNotFoundError(f"Workspace directory not found: {resolved}")
+        self.root = resolved
+        return resolved
 
     def resolve(self, raw_path: str | Path) -> Path:
         """Resolve ``raw_path`` and refuse anything escaping ``self.root``."""
@@ -411,6 +429,8 @@ class ConfirmationGate:
         tool_name: str,
         risk: RiskLevel,
         summary: str,
+        *,
+        preview: str | None = None,
     ) -> tuple[bool, str]:
         """Speak ``summary`` and wait for confirmation.
 
@@ -423,12 +443,17 @@ class ConfirmationGate:
 
         if self.bus is not None:
             self.bus.subscribe(EventType.TRANSCRIPT, self._on_transcript)
+            payload: dict[str, Any] = {
+                "tool": tool_name,
+                "risk": risk.value,
+                "summary": summary,
+            }
+            if preview:
+                payload["preview"] = preview
             await self.bus.emit(
                 EventType.CONFIRM_REQUEST,
                 source="tools.safety",
-                tool=tool_name,
-                risk=risk.value,
-                summary=summary,
+                **payload,
             )
 
         try:
@@ -518,7 +543,13 @@ class ToolRegistry:
         # 2. Pause WRITE / DESTRUCTIVE actions for spoken confirmation.
         status = "allowed"
         if defn.risk in (RiskLevel.WRITE, RiskLevel.DESTRUCTIVE):
-            approved, status = await self.gate.request(name, defn.risk, summary)
+            preview_text = defn.format_preview(arguments)
+            approved, status = await self.gate.request(
+                name,
+                defn.risk,
+                summary,
+                preview=preview_text,
+            )
             if not approved:
                 self.audit.record(
                     tool_name=name,
