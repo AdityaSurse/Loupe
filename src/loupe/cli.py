@@ -44,6 +44,7 @@ from loupe.memory import (
     parse_remember_command,
 )
 from loupe.mouth import Speaker, create_tts_backend
+from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST, create_app, serve_app
 from loupe.session import Session, SessionState, echo_brain
 from loupe.tools import (
     ConfirmationGate,
@@ -447,6 +448,8 @@ async def _run_session(
     ollama_host: str,
     hf_token: str | None,
     workspace: Path,
+    port: int,
+    no_server: bool,
     echo: bool,
     wake_word: str,
     wake_model_path: str | None,
@@ -480,6 +483,8 @@ async def _run_session(
     tts_backend = create_tts_backend(voice=voice, backend=tts_backend_name)
     speaker = Speaker(backend=tts_backend, bus=event_bus)
 
+    registry: ToolRegistry | None = None
+    memory: MemoryStore | None = None
     if echo:
         responder = echo_brain
         brain_label = "echo"
@@ -598,8 +603,16 @@ async def _run_session(
             last_snap = registry.undo.last_snapshot
             if last_snap is not None and last_snap.backups:
                 last_created_file = last_snap.backups[0].path
-                context.record_file(last_created_file, created=not last_snap.backups[0].existed)
+                created = not last_snap.backups[0].existed
+                context.record_file(last_created_file, created=created)
                 memory.record_file_touch(session_id, last_created_file, action=last_snap.tool_name)
+                if created:
+                    await event_bus.emit(
+                        EventType.FILE_CREATED,
+                        source="tools",
+                        path=str(last_created_file),
+                        name=last_created_file.name,
+                    )
             return reply.say
 
         responder = _agent_reply
@@ -614,11 +627,12 @@ async def _run_session(
     )
     last_transcript = ""
 
+    server_info = f", api=http://{SERVER_HOST}:{port}" if not no_server else ""
     console.print(
         f"[bold cyan]Loupe run[/bold cyan] — wake=[bold]{wake.label}[/bold], "
         f"stt=[bold]{stt_backend.name}[/bold] ({model}), "
         f"brain=[bold]{brain_label}[/bold], "
-        f"tts=[bold]{tts_backend.name}[/bold], follow-up={follow_up_s:.0f}s. "
+        f"tts=[bold]{tts_backend.name}[/bold]{server_info}, follow-up={follow_up_s:.0f}s. "
         "Press [bold]Ctrl+C[/bold] to stop."
     )
 
@@ -696,17 +710,44 @@ async def _run_session(
         event_bus.subscribe(EventType.CANCEL, _on_cancel)
 
         async def _metered_frames(mic: MicStream):  # type: ignore[no-untyped-def]
+            tick = 0
             async for frame in mic:
-                _refresh(frame_dbfs(frame))
+                level = frame_dbfs(frame)
+                _refresh(level)
+                tick += 1
+                if tick % 3 == 0:
+                    await event_bus.emit(
+                        EventType.MIC_LEVEL,
+                        source="ears.mic",
+                        dbfs=round(level, 1),
+                    )
                 yield frame
 
-        async with MicStream(device=parsed_device) as mic:
-            await session.run(
-                _metered_frames(mic),
-                wake=wake,
-                recorder=recorder,
-                stt=stt,
+        stop_server = asyncio.Event()
+        server_task: asyncio.Task[None] | None = None
+        if not no_server:
+            api_app = create_app(
+                bus=event_bus,
+                session=session,
+                registry=registry,
+                memory=memory,
             )
+            server_task = asyncio.create_task(serve_app(api_app, port=port, stop_event=stop_server))
+
+        try:
+            async with MicStream(device=parsed_device) as mic:
+                await session.run(
+                    _metered_frames(mic),
+                    wake=wake,
+                    recorder=recorder,
+                    stt=stt,
+                )
+        finally:
+            stop_server.set()
+            if server_task is not None:
+                await server_task
+            if memory is not None:
+                memory.close()
 
 
 @app.command()
@@ -729,6 +770,14 @@ def run(
     workspace: str | None = typer.Option(
         None,
         help="Initial workspace root folder (defaults to current directory).",
+    ),
+    port: int = typer.Option(
+        DEFAULT_SERVER_PORT,
+        help="Localhost port for the FastAPI + WebSocket server (127.0.0.1 only).",
+    ),
+    no_server: bool = typer.Option(
+        False,
+        help="Disable the local FastAPI + WebSocket server.",
     ),
     echo: bool = typer.Option(False, help="Use legacy echo brain instead of the LLM agent."),
     wake_word: str | None = typer.Option(
@@ -764,6 +813,8 @@ def run(
                 ollama_host=settings.ollama_host,
                 hf_token=settings.hf_token.get_secret_value() if settings.hf_token else None,
                 workspace=Path(workspace).expanduser() if workspace else Path.cwd(),
+                port=port,
+                no_server=no_server,
                 echo=echo,
                 wake_word=wake_word or settings.wake_word,
                 wake_model_path=wake_model_path or settings.wake_model_path,
