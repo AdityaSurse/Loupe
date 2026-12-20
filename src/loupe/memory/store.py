@@ -216,7 +216,7 @@ class MemoryStore:
     def __init__(self, db_path: str | Path | None = None) -> None:
         self.db_path = Path(db_path).expanduser() if db_path is not None else DEFAULT_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(str(self.db_path))
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.executescript(_SCHEMA_SQL)
@@ -285,6 +285,24 @@ class MemoryStore:
         self._conn.commit()
         assert cur.lastrowid is not None
         return int(cur.lastrowid)
+
+    def list_sessions(self, *, limit: int = 50) -> list[SessionRecord]:
+        """Return recent stored sessions ordered newest first."""
+        rows = self._conn.execute(
+            "SELECT * FROM sessions ORDER BY id DESC LIMIT ?",
+            (max(1, limit),),
+        ).fetchall()
+        return [
+            SessionRecord(
+                id=int(r["id"]),
+                project=str(r["project"]),
+                workspace=str(r["workspace"]),
+                started_at=str(r["started_at"]),
+                ended_at=str(r["ended_at"]) if r["ended_at"] is not None else None,
+                summary=str(r["summary"]),
+            )
+            for r in rows
+        ]
 
     def get_last_session(
         self,
