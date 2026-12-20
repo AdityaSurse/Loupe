@@ -41,7 +41,7 @@ class Settings(BaseSettings):
 
     llm_model: str = "qwen2.5:7b"
     vlm_model: str = "qwen2.5vl:7b"
-    stt_model: str = "mlx-community/whisper-small-mlx"
+    stt_model: str = "small.en"
 
     wake_word: str = "hey_loupe"
     voice: str = "en_US-lessac-medium"
