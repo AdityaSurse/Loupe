@@ -20,9 +20,16 @@ from loupe.tools.base import (
     WorkspaceGuard,
     WorkspaceViolationError,
     get_tool_definition,
+    is_redo_phrase,
     is_undo_phrase,
     parse_confirmation,
     tool,
+)
+from loupe.tools.dictation import (
+    DictationSession,
+    convert_spoken_symbols,
+    is_start_dictating_phrase,
+    is_stop_dictating_phrase,
 )
 from loupe.tools.files import apply_unified_diff, register_file_tools
 from loupe.tools.git import is_valid_commit_message, register_git_tools
@@ -96,6 +103,7 @@ __all__ = [
     "AuditLog",
     "ConfirmationDeniedError",
     "ConfirmationGate",
+    "DictationSession",
     "FileBackup",
     "OutputCallback",
     "RiskLevel",
@@ -107,8 +115,12 @@ __all__ = [
     "WorkspaceViolationError",
     "apply_unified_diff",
     "check_command_blocklist",
+    "convert_spoken_symbols",
     "execute_shell_command",
     "get_tool_definition",
+    "is_redo_phrase",
+    "is_start_dictating_phrase",
+    "is_stop_dictating_phrase",
     "is_undo_phrase",
     "is_valid_commit_message",
     "parse_confirmation",

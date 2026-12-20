@@ -31,6 +31,7 @@ DEFAULT_CONFIRM_TIMEOUT_S: float = 15.0
 CONFIRM_PHRASES: frozenset[str] = frozenset({"confirm", "yes do it"})
 DENY_PHRASES: frozenset[str] = frozenset({"cancel", "no", "stop", "never mind", "nevermind"})
 UNDO_PHRASES: frozenset[str] = frozenset({"undo", "undo that"})
+REDO_PHRASES: frozenset[str] = frozenset({"redo", "redo that"})
 
 _PUNCT_RE = re.compile(r"[^\w\s']+")
 
@@ -73,6 +74,11 @@ def parse_confirmation(text: str) -> bool | None:
 def is_undo_phrase(text: str) -> bool:
     """Return True if spoken text asks Loupe to undo the last write."""
     return _normalize_phrase(text) in UNDO_PHRASES
+
+
+def is_redo_phrase(text: str) -> bool:
+    """Return True if spoken text asks Loupe to redo the last undone write."""
+    return _normalize_phrase(text) in REDO_PHRASES
 
 
 def _python_type_to_json_schema(annotation: Any) -> dict[str, Any]:
@@ -294,7 +300,7 @@ class UndoSnapshot:
 
 
 class UndoManager:
-    """Snapshots files before WRITE calls so ``"undo that"`` restores them."""
+    """Snapshots files before WRITE calls so ``"undo that"`` and ``"redo that"`` restore them."""
 
     def __init__(self, snapshot_dir: str | Path | None = None) -> None:
         self._base_dir = (
@@ -303,6 +309,7 @@ class UndoManager:
             else Path.home() / ".loupe" / "undo"
         )
         self._stack: list[UndoSnapshot] = []
+        self._redo_stack: list[UndoSnapshot] = []
 
     @property
     def depth(self) -> int:
@@ -310,15 +317,17 @@ class UndoManager:
         return len(self._stack)
 
     @property
+    def redo_depth(self) -> int:
+        """Number of available redo snapshots."""
+        return len(self._redo_stack)
+
+    @property
     def last_snapshot(self) -> UndoSnapshot | None:
         """Most recent undo snapshot, if any."""
         return self._stack[-1] if self._stack else None
 
-    def snapshot(self, tool_name: str, paths: list[Path]) -> UndoSnapshot | None:
-        """Save current contents (or non-existence) of ``paths`` before mutation."""
-        if not paths:
-            return None
-        snap_id = f"{int(time.time())}_{uuid.uuid4().hex[:8]}"
+    def _capture(self, tool_name: str, paths: list[Path], *, prefix: str = "") -> UndoSnapshot:
+        snap_id = f"{prefix}{int(time.time())}_{uuid.uuid4().hex[:8]}"
         snap_dir = self._base_dir / snap_id
         backups: list[FileBackup] = []
 
@@ -332,15 +341,9 @@ class UndoManager:
             else:
                 backups.append(FileBackup(path=path, existed=False, backup_path=None))
 
-        snapshot = UndoSnapshot(id=snap_id, tool_name=tool_name, backups=tuple(backups))
-        self._stack.append(snapshot)
-        return snapshot
+        return UndoSnapshot(id=snap_id, tool_name=tool_name, backups=tuple(backups))
 
-    def undo_last(self) -> UndoSnapshot | None:
-        """Restore files from the most recent snapshot and return it."""
-        if not self._stack:
-            return None
-        snapshot = self._stack.pop()
+    def _restore(self, snapshot: UndoSnapshot) -> None:
         for backup in snapshot.backups:
             if backup.existed and backup.backup_path is not None and backup.backup_path.is_file():
                 backup.path.parent.mkdir(parents=True, exist_ok=True)
@@ -354,7 +357,37 @@ class UndoManager:
         snap_dir = self._base_dir / snapshot.id
         if snap_dir.is_dir():
             shutil.rmtree(snap_dir, ignore_errors=True)
+
+    def snapshot(self, tool_name: str, paths: list[Path]) -> UndoSnapshot | None:
+        """Save current contents (or non-existence) of ``paths`` before mutation."""
+        if not paths:
+            return None
+        snapshot = self._capture(tool_name, paths)
+        self._stack.append(snapshot)
+        self._redo_stack.clear()
         return snapshot
+
+    def undo_last(self) -> UndoSnapshot | None:
+        """Restore files from the most recent snapshot and push current state to redo."""
+        if not self._stack:
+            return None
+        snapshot = self._stack.pop()
+        redo_paths = [backup.path for backup in snapshot.backups]
+        redo_snapshot = self._capture(snapshot.tool_name, redo_paths, prefix="redo_")
+        self._restore(snapshot)
+        self._redo_stack.append(redo_snapshot)
+        return snapshot
+
+    def redo_last(self) -> UndoSnapshot | None:
+        """Re-apply the most recently undone snapshot and push prior state back to undo."""
+        if not self._redo_stack:
+            return None
+        redo_snapshot = self._redo_stack.pop()
+        undo_paths = [backup.path for backup in redo_snapshot.backups]
+        undo_snapshot = self._capture(redo_snapshot.tool_name, undo_paths)
+        self._restore(redo_snapshot)
+        self._stack.append(undo_snapshot)
+        return redo_snapshot
 
 
 class AuditLog:

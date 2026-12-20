@@ -23,6 +23,13 @@ from loupe.brain.providers import (
     ToolSchema,
     create_provider,
 )
+from loupe.brain.references import (
+    RecentContext,
+    ResolvedReference,
+    SymbolRef,
+    format_edit_summary,
+    resolve_reference,
+)
 
 __all__ = [
     "DEFAULT_HF_BASE_URL",
@@ -37,11 +44,16 @@ __all__ = [
     "HFProvider",
     "LLMProvider",
     "OllamaProvider",
+    "RecentContext",
+    "ResolvedReference",
     "StreamChunk",
+    "SymbolRef",
     "ToolCall",
     "ToolHandler",
     "ToolSchema",
     "ToolSpec",
     "create_provider",
+    "format_edit_summary",
     "parse_agent_reply",
+    "resolve_reference",
 ]
