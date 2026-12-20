@@ -33,7 +33,8 @@ from loupe.ears import (
 )
 from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
-from loupe.session import Session, SessionState
+from loupe.mouth import Speaker, create_tts_backend
+from loupe.session import Session, SessionState, echo_brain
 
 app = typer.Typer(
     name="loupe",
@@ -411,6 +412,9 @@ async def _run_session(
     *,
     model: str,
     backend: str,
+    voice: str,
+    tts_backend_name: str,
+    echo: bool,
     wake_word: str,
     wake_model_path: str | None,
     wake_threshold: float,
@@ -440,12 +444,21 @@ async def _run_session(
     recorder = UtteranceRecorder(vad)
     stt_backend = create_stt_backend(model=model, backend=backend)
     stt = SpeechToText(backend=stt_backend, bus=event_bus)
-    session = Session(bus=event_bus, follow_up_s=follow_up_s)
+    tts_backend = create_tts_backend(voice=voice, backend=tts_backend_name)
+    speaker = Speaker(backend=tts_backend, bus=event_bus)
+    session = Session(
+        bus=event_bus,
+        follow_up_s=follow_up_s,
+        on_transcript=echo_brain if echo else None,
+        on_speak=speaker.speak,
+        on_stop_speaking=speaker.stop,
+    )
     last_transcript = ""
 
     console.print(
         f"[bold cyan]Loupe run[/bold cyan] — wake=[bold]{wake.label}[/bold], "
-        f"stt=[bold]{stt_backend.name}[/bold] ({model}), follow-up={follow_up_s:.0f}s. "
+        f"stt=[bold]{stt_backend.name}[/bold] ({model}), "
+        f"tts=[bold]{tts_backend.name}[/bold], echo={echo}, follow-up={follow_up_s:.0f}s. "
         "Press [bold]Ctrl+C[/bold] to stop."
     )
 
@@ -488,6 +501,15 @@ async def _run_session(
             live.console.print(f"[dim]{stamp}[/dim] [green]heard:[/green] {last_transcript}")
             _refresh()
 
+        async def _on_speak(event: Event) -> None:
+            stamp = datetime.now().strftime("%H:%M:%S")
+            text = str(event.payload.get("text", ""))
+            live.console.print(f"[dim]{stamp}[/dim] [magenta]loupe:[/magenta] {text}")
+
+        async def _on_barge_in(_event: Event) -> None:
+            stamp = datetime.now().strftime("%H:%M:%S")
+            live.console.print(f"[dim]{stamp}[/dim] [bold yellow]barge-in[/bold yellow]")
+
         async def _on_cancel(event: Event) -> None:
             stamp = datetime.now().strftime("%H:%M:%S")
             reason = str(event.payload.get("reason", "cancel"))
@@ -495,6 +517,8 @@ async def _run_session(
 
         event_bus.subscribe(EventType.STATE_CHANGE, _on_state)
         event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript)
+        event_bus.subscribe(EventType.SPEAK, _on_speak)
+        event_bus.subscribe(EventType.BARGE_IN, _on_barge_in)
         event_bus.subscribe(EventType.CANCEL, _on_cancel)
 
         async def _metered_frames(mic: MicStream):  # type: ignore[no-untyped-def]
@@ -518,6 +542,12 @@ def run(
         help="Whisper model size (defaults to config stt_model).",
     ),
     backend: str = typer.Option("auto", help="STT backend: auto, mlx, or faster."),
+    voice: str | None = typer.Option(
+        None,
+        help="Piper voice name or .onnx path (defaults to config voice).",
+    ),
+    tts: str = typer.Option("auto", help="TTS backend: auto, piper, or say."),
+    echo: bool = typer.Option(True, help="Enable temporary echo brain for end-to-end voice tests."),
     wake_word: str | None = typer.Option(
         None,
         help="openWakeWord built-in model name (defaults to config wake_word).",
@@ -544,6 +574,9 @@ def run(
             _run_session(
                 model=model or settings.stt_model,
                 backend=backend,
+                voice=voice or settings.voice,
+                tts_backend_name=tts,
+                echo=echo,
                 wake_word=wake_word or settings.wake_word,
                 wake_model_path=wake_model_path or settings.wake_model_path,
                 wake_threshold=wake_threshold,
