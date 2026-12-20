@@ -37,7 +37,8 @@ def test_defaults_when_no_files_present(
     assert settings.llm_model == "qwen2.5:7b"
     assert settings.vlm_model == "qwen2.5vl:7b"
     assert settings.stt_model == "small.en"
-    assert settings.wake_word == "hey_loupe"
+    assert settings.wake_word == "hey_jarvis"
+    assert settings.wake_model_path is None
     assert settings.voice == "en_US-lessac-medium"
     assert settings.log_level == "INFO"
 

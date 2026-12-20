@@ -25,15 +25,18 @@ from loupe.ears.stt import (
     resolve_mlx_model,
 )
 from loupe.ears.vad import SileroVAD, SpeechProbDetector, VADResult, VoiceActivityDetector
+from loupe.ears.wake import DEFAULT_WAKE_MODEL, WAKE_CHUNK_SAMPLES, WakePredictor, WakeWordDetector
 
 __all__ = [
     "CHANNELS",
     "DEFAULT_INITIAL_PROMPT",
     "DEFAULT_STT_MODEL",
+    "DEFAULT_WAKE_MODEL",
     "FILLER_WORDS",
     "FRAME_MS",
     "FRAME_SAMPLES",
     "SAMPLE_RATE",
+    "WAKE_CHUNK_SAMPLES",
     "FasterWhisperBackend",
     "MLXWhisperBackend",
     "MicStream",
@@ -45,6 +48,8 @@ __all__ = [
     "UtteranceRecorder",
     "VADResult",
     "VoiceActivityDetector",
+    "WakePredictor",
+    "WakeWordDetector",
     "create_stt_backend",
     "frame_dbfs",
     "frame_rms",

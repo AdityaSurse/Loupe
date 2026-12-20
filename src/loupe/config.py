@@ -43,13 +43,14 @@ class Settings(BaseSettings):
     vlm_model: str = "qwen2.5vl:7b"
     stt_model: str = "small.en"
 
-    wake_word: str = "hey_loupe"
+    wake_word: str = "hey_jarvis"
+    wake_model_path: str | None = None
     voice: str = "en_US-lessac-medium"
     log_level: str = "INFO"
 
-    @field_validator("hf_token", mode="before")
+    @field_validator("hf_token", "wake_model_path", mode="before")
     @classmethod
-    def _empty_token_to_none(cls, value: object) -> object:
+    def _empty_to_none(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value

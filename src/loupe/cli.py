@@ -27,11 +27,13 @@ from loupe.ears import (
     SpeechToText,
     UtteranceRecorder,
     VoiceActivityDetector,
+    WakeWordDetector,
     create_stt_backend,
     frame_dbfs,
 )
 from loupe.events import Event, EventBus, EventType
 from loupe.log import configure_logging, console
+from loupe.session import Session, SessionState
 
 app = typer.Typer(
     name="loupe",
@@ -379,6 +381,181 @@ def hear(
         )
     except KeyboardInterrupt:
         console.print("\n[dim]Stopped hear.[/dim]")
+
+
+_SESSION_STYLES: dict[SessionState, str] = {
+    SessionState.IDLE: "bold dim cyan",
+    SessionState.LISTENING: "bold green",
+    SessionState.THINKING: "bold blue",
+    SessionState.SPEAKING: "bold magenta",
+}
+
+
+def _render_session_status(
+    state: SessionState,
+    *,
+    wake_label: str,
+    last_transcript: str,
+    dbfs: float,
+) -> Text:
+    badge = Text()
+    badge.append(f" [{state.value.upper():<9}] ", style=_SESSION_STYLES[state])
+    badge.append(f"  wake={wake_label}", style="dim")
+    badge.append(f"  level={dbfs:5.1f} dBFS", style="cyan")
+    if last_transcript:
+        badge.append(f"  last={last_transcript!r}", style="white")
+    return badge
+
+
+async def _run_session(
+    *,
+    model: str,
+    backend: str,
+    wake_word: str,
+    wake_model_path: str | None,
+    wake_threshold: float,
+    vad_threshold: float,
+    silence_ms: int,
+    pre_roll_ms: int,
+    follow_up_s: float,
+    device: str | None,
+) -> None:
+    parsed_device: int | str | None = device
+    if device is not None and device.isdigit():
+        parsed_device = int(device)
+
+    event_bus = EventBus()
+    wake = WakeWordDetector(
+        model_name=wake_word,
+        model_path=wake_model_path,
+        threshold=wake_threshold,
+        bus=event_bus,
+    )
+    vad = VoiceActivityDetector(
+        threshold=vad_threshold,
+        silence_ms=silence_ms,
+        pre_roll_ms=pre_roll_ms,
+        bus=event_bus,
+    )
+    recorder = UtteranceRecorder(vad)
+    stt_backend = create_stt_backend(model=model, backend=backend)
+    stt = SpeechToText(backend=stt_backend, bus=event_bus)
+    session = Session(bus=event_bus, follow_up_s=follow_up_s)
+    last_transcript = ""
+
+    console.print(
+        f"[bold cyan]Loupe run[/bold cyan] — wake=[bold]{wake.label}[/bold], "
+        f"stt=[bold]{stt_backend.name}[/bold] ({model}), follow-up={follow_up_s:.0f}s. "
+        "Press [bold]Ctrl+C[/bold] to stop."
+    )
+
+    with Live(
+        _render_session_status(
+            session.state,
+            wake_label=wake.label,
+            last_transcript="",
+            dbfs=-60.0,
+        ),
+        console=console,
+        refresh_per_second=12,
+    ) as live:
+
+        def _refresh(dbfs: float = -60.0) -> None:
+            live.update(
+                _render_session_status(
+                    session.state,
+                    wake_label=wake.label,
+                    last_transcript=last_transcript,
+                    dbfs=dbfs,
+                )
+            )
+
+        async def _on_state(event: Event) -> None:
+            stamp = datetime.now().strftime("%H:%M:%S")
+            src = str(event.payload.get("from", "?")).upper()
+            dst = str(event.payload.get("to", "?")).upper()
+            reason = str(event.payload.get("reason", ""))
+            suffix = f" [dim]({reason})[/dim]" if reason else ""
+            live.console.print(
+                f"[dim]{stamp}[/dim] state [cyan]{src}[/cyan] -> [bold]{dst}[/bold]{suffix}"
+            )
+            _refresh()
+
+        async def _on_transcript(event: Event) -> None:
+            nonlocal last_transcript
+            last_transcript = str(event.payload.get("text", ""))
+            stamp = datetime.now().strftime("%H:%M:%S")
+            live.console.print(f"[dim]{stamp}[/dim] [green]heard:[/green] {last_transcript}")
+            _refresh()
+
+        async def _on_cancel(event: Event) -> None:
+            stamp = datetime.now().strftime("%H:%M:%S")
+            reason = str(event.payload.get("reason", "cancel"))
+            live.console.print(f"[dim]{stamp}[/dim] [bold red]cancelled[/bold red] ({reason})")
+
+        event_bus.subscribe(EventType.STATE_CHANGE, _on_state)
+        event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript)
+        event_bus.subscribe(EventType.CANCEL, _on_cancel)
+
+        async def _metered_frames(mic: MicStream):  # type: ignore[no-untyped-def]
+            async for frame in mic:
+                _refresh(frame_dbfs(frame))
+                yield frame
+
+        async with MicStream(device=parsed_device) as mic:
+            await session.run(
+                _metered_frames(mic),
+                wake=wake,
+                recorder=recorder,
+                stt=stt,
+            )
+
+
+@app.command()
+def run(
+    model: str | None = typer.Option(
+        None,
+        help="Whisper model size (defaults to config stt_model).",
+    ),
+    backend: str = typer.Option("auto", help="STT backend: auto, mlx, or faster."),
+    wake_word: str | None = typer.Option(
+        None,
+        help="openWakeWord built-in model name (defaults to config wake_word).",
+    ),
+    wake_model_path: str | None = typer.Option(
+        None,
+        help="Path to a custom .onnx wake-word model (overrides wake_word).",
+    ),
+    wake_threshold: float = typer.Option(0.5, help="Wake-word detection threshold."),
+    vad_threshold: float = typer.Option(0.5, help="Silero VAD speech probability threshold."),
+    silence_ms: int = typer.Option(700, help="Trailing silence in ms to end an utterance."),
+    pre_roll_ms: int = typer.Option(300, help="Pre-roll buffer in ms kept before speech_start."),
+    follow_up_s: float = typer.Option(
+        8.0,
+        help="Seconds to stay in LISTENING after Loupe answers.",
+    ),
+    device: str | None = typer.Option(None, help="Optional input device index or name."),
+) -> None:
+    """Start the hands-free conversation loop and print live state transitions."""
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    try:
+        asyncio.run(
+            _run_session(
+                model=model or settings.stt_model,
+                backend=backend,
+                wake_word=wake_word or settings.wake_word,
+                wake_model_path=wake_model_path or settings.wake_model_path,
+                wake_threshold=wake_threshold,
+                vad_threshold=vad_threshold,
+                silence_ms=silence_ms,
+                pre_roll_ms=pre_roll_ms,
+                follow_up_s=follow_up_s,
+                device=device,
+            )
+        )
+    except KeyboardInterrupt:
+        console.print("\n[dim]Stopped Loupe.[/dim]")
 
 
 @app.command()
