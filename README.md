@@ -2,18 +2,19 @@
 
 # Loupe
 
-**A voice-first, keyboard-optional AI agent that listens, plans, operates your files, documents, shell, screen, and video — and answers out loud.**
+**A voice-first, dual-mode AI agent that listens, types, plans, operates your files, documents, shell, screen, and video — and answers in the terminal, browser, or out loud.**
 
-*Successor to **Lathe**, rebuilt from the ground up for hands-free control with an Antigravity-style desktop UI.*
+*Successor to **Lathe** — now with a global `loupe` REPL, `/type` and `/voice` modes in one session, and a local browser UI at `http://127.0.0.1:7420`.*
 
 <p>
-  <img src="https://img.shields.io/badge/Version-1.0.0-7C3AED?style=for-the-badge" alt="Version 1.0.0" />
+  <img src="https://img.shields.io/badge/Version-1.1.0-7C3AED?style=for-the-badge" alt="Version 1.1.0" />
   <img src="https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11" />
   <img src="https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge" alt="MIT License" />
   <img src="https://img.shields.io/badge/Platform-macOS-111827?style=for-the-badge&logo=apple&logoColor=white" alt="macOS" />
 </p>
 
 <p>
+  <a href="#whats-new-in-v11">v1.1</a> •
   <a href="#install">Install</a> •
   <a href="#what-loupe-does">What Loupe Does</a> •
   <a href="#architecture">Architecture</a> •
@@ -23,6 +24,32 @@
 </p>
 
 </div>
+
+---
+
+## What's New in v1.1
+
+> **Phase 18 — Documentation Spec (`v1.1.0`)**  
+> This section documents the upcoming `v1.1.0` experience. No code changes are part of Phase 18.
+
+Loupe `v1.1` brings the ergonomics of **Lathe** straight into Loupe so you can launch it anywhere and switch effortlessly between keyboard and voice:
+
+- **Global `loupe` command** — run `loupe` inside any folder to print the ASCII logo banner, available models list, project/git status, and drop straight into the `loupe>` REPL.
+- **One session, two input modes** — **typing mode** (keyboard chat at `loupe>`) and **voice mode** (wake word + speech) share the exact same conversation and tools. Switch instantly with `/type` and `/voice`.
+- **Two synchronized interfaces** — the **terminal REPL** and the **local browser UI at `http://127.0.0.1:7420`** (replacing the Tauri desktop app) stay live in sync over the EventBus and WebSocket.
+
+```text
+  ██╗      ██████╗ ██╗   ██╗██████╗ ███████╗
+  ██║     ██╔═══██╗██║   ██║██╔══██╗██╔════╝
+  ██║     ██║   ██║██║   ██║██████╔╝█████╗
+  ██║     ██║   ██║██║   ██║██╔═══╝ ██╔══╝
+  ███████╗╚██████╔╝╚██████╔╝██║     ███████╗
+  ╚══════╝ ╚═════╝  ╚═════╝ ╚═╝     ╚══════╝
+  v1.1.0 • models: qwen2.5-coder:7b (ollama), qwen2.5vl:7b, small.en
+  project: ~/Documents/lathe (git: main) • mode: typing • ui: http://127.0.0.1:7420
+
+loupe>
+```
 
 ---
 
@@ -65,12 +92,16 @@ loupe setup                                  # checks mic, pulls models, optiona
 loupe doctor                                 # verify Python, ffmpeg, PortAudio, mic, Ollama
 ```
 
-### Desktop App (macOS `.dmg`)
+### Local Browser UI (`http://127.0.0.1:7420`)
+
+In `v1.1.0`, Loupe serves the built React + Vite + Tailwind interface directly from FastAPI on **`http://127.0.0.1:7420`**, replacing the Tauri desktop shell:
 
 ```bash
 make build-ui                                # builds ui/dist/ with React + Vite + Tailwind
-make build-dmg                               # packages Tauri .dmg (requires Rust / cargo)
+loupe                                        # starts REPL + local browser UI at http://127.0.0.1:7420
 ```
+
+Open **`http://127.0.0.1:7420`** in any browser (or pass `--ui` / run `/ui` inside the REPL to open it automatically).
 
 ---
 
@@ -80,7 +111,7 @@ make build-dmg                               # packages Tauri .dmg (requires Rus
 
 - **Voice-first, local-first** — wake word, VAD, speech-to-text, LLM reasoning, vision, and TTS all run locally on your Mac.
 - **Multimodal hands** — manipulates code, shell commands, `.pptx` decks, `.xlsx` spreadsheets, `.docx` reports, live screen context, and indexed video recordings.
-- **Calm desktop UI** — a sleek, Antigravity-inspired Tauri overlay displaying live waveform state, transcripts, visual frames, diffs, and confirmation prompts.
+- **Calm browser UI** — an Antigravity-inspired React interface served at `http://127.0.0.1:7420` displaying the live voice orb, transcripts, visual frames, diffs, and confirmation prompts (replaces Tauri in `v1.1.0`).
 - **Spoken safety gate** — Loupe talks before it mutates. Every write, delete, shell command, or outbound send waits for your explicit spoken `"confirm"`.
 
 ---
@@ -110,9 +141,103 @@ Every diagram uses a consistent colour language:
 | **Blue** | Brain (Planner, Local LLM, Memory & Index) |
 | **Green** | Tools (Files, Shell, PPTX, XLSX, DOCX, Clip) |
 | **Orange** | Vision (Screen Capture, Video Scenes, VLM) |
-| **Pink** | UI (Tauri, React, Live Transcript, Overlays) |
+| **Pink** | UI (Terminal REPL, Browser UI, Live Transcript, Overlays) |
 
-### 1. Full System Architecture
+### 1. Startup Flow (v1.1)
+
+Running `loupe` from any folder shows the banner and models list, inspects the current project and git repo, and enters the `loupe>` REPL in typing or voice mode.
+
+```mermaid
+flowchart LR
+    Cmd["Global Command: loupe"]:::ui
+    Banner["ASCII Logo Banner + Models List"]:::ui
+    Folder{"Project Folder Check (LOUPE.md / Workspace)"}:::tools
+    Git{"Git Check (Repo + Branch + Status)"}:::tools
+    BrainInit["Load Agent + Memory + Tools"]:::brain
+    EyesInit["Register Screen / Video Eyes"]:::vision
+    Mode{"Start Mode?"}:::brain
+    TypeREPL["loupe> REPL (Typing Mode)"]:::ui
+    VoiceREPL["loupe> REPL (Voice Mode: Wake + Mic)"]:::voice
+
+    Cmd --> Banner --> Folder --> Git --> BrainInit --> Mode
+    EyesInit -.-> BrainInit
+    Mode -->|"Default / --type / /type"| TypeREPL
+    Mode -->|"--voice / /voice"| VoiceREPL
+
+    classDef voice fill:#6d28d9,stroke:#a78bfa,color:#ffffff,stroke-width:2px
+    classDef brain fill:#1d4ed8,stroke:#60a5fa,color:#ffffff,stroke-width:2px
+    classDef tools fill:#047857,stroke:#34d399,color:#ffffff,stroke-width:2px
+    classDef vision fill:#c2410c,stroke:#fb923c,color:#ffffff,stroke-width:2px
+    classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
+```
+
+### 2. One Session, Two Inputs (v1.1)
+
+Keyboard input and microphone speech share one session and one agent; switch freely with `/type` and `/voice`.
+
+```mermaid
+flowchart LR
+    KB["Keyboard Input (/type at loupe>)"]:::ui
+    Mic["Microphone Input (/voice: Wake + VAD + STT)"]:::voice
+    Switch{"Active Mode Switch: /type | /voice"}:::brain
+    Session["Shared Session + Conversation History"]:::brain
+    Agent["Brain: Ollama / Hugging Face Agent"]:::brain
+    Tools["Tools: Files, Shell, Git, Office"]:::tools
+    Eyes["Eyes: Screen & Video Vision"]:::vision
+    TermOut["Terminal REPL Output"]:::ui
+    SpkOut["Speaker: Piper TTS (Voice Mode)"]:::voice
+    WebOut["Browser UI (http://127.0.0.1:7420)"]:::ui
+
+    KB --> Switch
+    Mic --> Switch
+    Switch --> Session --> Agent
+    Agent <--> Tools
+    Agent <--> Eyes
+    Agent --> TermOut
+    Agent -->|"voice mode"| SpkOut
+    Agent --> WebOut
+
+    classDef voice fill:#6d28d9,stroke:#a78bfa,color:#ffffff,stroke-width:2px
+    classDef brain fill:#1d4ed8,stroke:#60a5fa,color:#ffffff,stroke-width:2px
+    classDef tools fill:#047857,stroke:#34d399,color:#ffffff,stroke-width:2px
+    classDef vision fill:#c2410c,stroke:#fb923c,color:#ffffff,stroke-width:2px
+    classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
+```
+
+### 3. Terminal vs Browser (v1.1)
+
+Both interfaces attach to the exact same running agent session through the in-process `EventBus` and `WebSocket`.
+
+```mermaid
+flowchart TD
+    subgraph Core["Single Loupe Process"]
+        Session["Agent Session (Brain + Memory)"]:::brain
+        Tools["Tool Executor + Safety Gate"]:::tools
+        Eyes["Eyes: Screen + Video Pipeline"]:::vision
+        Voice["Ears + Mouth (Wake / STT / TTS)"]:::voice
+        Bus["Async EventBus"]:::brain
+        Server["FastAPI + WebSocket (/ws on 127.0.0.1:7420)"]:::ui
+    end
+
+    Term["Terminal Interface (loupe> REPL)"]:::ui
+    Browser["Browser UI (http://127.0.0.1:7420)"]:::ui
+
+    Session <--> Bus
+    Tools <--> Bus
+    Eyes <--> Bus
+    Voice <--> Bus
+    Bus <--> Term
+    Bus <--> Server
+    Server <-->|"WebSocket /ws + REST"| Browser
+
+    classDef voice fill:#6d28d9,stroke:#a78bfa,color:#ffffff,stroke-width:2px
+    classDef brain fill:#1d4ed8,stroke:#60a5fa,color:#ffffff,stroke-width:2px
+    classDef tools fill:#047857,stroke:#34d399,color:#ffffff,stroke-width:2px
+    classDef vision fill:#c2410c,stroke:#fb923c,color:#ffffff,stroke-width:2px
+    classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
+```
+
+### 4. Full System Architecture
 
 ```mermaid
 flowchart LR
@@ -142,9 +267,9 @@ flowchart LR
         Spk["Speakers"]:::voice
     end
 
-    subgraph Desktop["Desktop Interface"]
-        API["FastAPI + WebSocket"]:::ui
-        UI["Tauri + React + Vite + Tailwind UI"]:::ui
+    subgraph Browser["Local Browser Interface"]
+        API["FastAPI + WebSocket (127.0.0.1:7420)"]:::ui
+        UI["React + Vite + Tailwind Browser UI"]:::ui
     end
 
     Mic --> Ears --> STT --> Brain
@@ -171,7 +296,7 @@ flowchart LR
     classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
 ```
 
-### 2. Voice State Machine
+### 5. Voice State Machine
 
 Handles full-duplex hands-free flow, mid-speech **barge-in**, and instant **cancel** from any active state.
 
@@ -214,7 +339,7 @@ flowchart LR
     classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
 ```
 
-### 3. Agent Loop
+### 6. Agent Loop
 
 Read-only actions proceed immediately; destructive or external actions pause for a spoken `"confirm"` before execution.
 
@@ -260,7 +385,7 @@ flowchart TD
     classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
 ```
 
-### 4. Video Understanding Pipeline
+### 7. Video Understanding Pipeline
 
 Turns raw recordings into a searchable, inspectable, and clippable multimodal index.
 
@@ -310,9 +435,9 @@ flowchart LR
 | **Tools** | Spreadsheets | `openpyxl` | Read, analyze, style, and update `.xlsx` workbooks and formulas |
 | **Tools** | Documents | `python-docx` | Draft, structure, and revise `.docx` memos and reports |
 | **Memory** | Vector Store | `ChromaDB` | Local embeddings store for conversation memory, documents, and video segments |
-| **Server** | Backend Bridge | `FastAPI` + `WebSocket` | Real-time state, audio events, transcripts, tool diffs, and confirmation streaming |
-| **UI** | Frontend | `React` + `Vite` + `Tailwind` | Antigravity-inspired command surface, waveform, timeline, and diff viewer |
-| **UI** | Desktop Shell | `Tauri` | Lightweight native macOS desktop wrapper and always-available overlay |
+| **Server** | Backend Bridge | `FastAPI` + `WebSocket` | Serves the browser UI and streams state, transcripts, diffs, and confirmations on `127.0.0.1:7420` |
+| **UI** | Frontend | `React` + `Vite` + `Tailwind` | Antigravity-inspired browser UI with voice orb, live transcript, file tree, task panel, and diff viewer |
+| **UI** | Terminal | `Typer` + `Rich` | Global `loupe` launcher with ASCII banner, models list, and dual-mode `loupe>` REPL |
 
 ---
 
@@ -333,10 +458,9 @@ loupe/
 │       ├── memory/      # ChromaDB collections, embeddings, video/doc retrieval
 │       └── server/      # FastAPI app, WebSocket event hub, confirmation protocol
 ├── ui/
-│   ├── src/             # React + Vite + Tailwind desktop interface
+│   ├── src/             # React + Vite + Tailwind browser interface (served at 127.0.0.1:7420)
 │   ├── index.html
-│   ├── package.json
-│   └── src-tauri/       # Tauri macOS shell (target/ ignored)
+│   └── package.json     # (replaces legacy src-tauri/ shell in v1.1.0)
 └── tests/
     └── fixtures/        # Tracked sample audio, docs, and media fixtures
 ```
@@ -345,16 +469,67 @@ loupe/
 
 ## Commands
 
-### CLI Commands
+### CLI Subcommands
 
 | Command | Description |
 | :--- | :--- |
+| `loupe` | Global launcher (works in any folder): prints ASCII logo banner, models list, project/git check, and opens the `loupe>` REPL + browser UI at `http://127.0.0.1:7420`. |
+| `loupe run` | Starts the voice loop and localhost FastAPI + WebSocket server (`127.0.0.1:7420`). |
 | `loupe setup` | First-run wizard: checks mic permission, downloads Whisper, Piper, and wake-word models, pulls the Ollama model, and optionally saves `HF_TOKEN`. |
 | `loupe doctor` | Prints a coloured pass/fail table for Python, `ffmpeg`, PortAudio, microphone access, and Ollama connectivity. |
 | `loupe listen-test` | Shows a live microphone dBFS/VAD level meter and logs `speech_start` / `speech_end`. |
-| `loupe hear` | Listens on the mic and prints transcribed speech (`--model`, `--backend`, `--once`). |
-| `loupe run` | Starts the hands-free voice loop **and** the localhost FastAPI + WebSocket server (`127.0.0.1:7420`). Supports `--provider ollama\|hf`, `--llm-model`, `--voice`, `--tts`, `--workspace`, `--port`, `--no-server`, `--echo`. |
-| `loupe version` | Prints the installed `loupe-agent` version (`1.0.0`). |
+| `loupe hear` | Listens on the mic and prints transcribed speech. |
+| `loupe version` | Prints the installed `loupe-agent` version. |
+
+### CLI Flags
+
+| Flag | Applies To | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `--type` | `loupe` *(v1.1)* | default | Start the `loupe>` REPL in typing mode. |
+| `--voice` | `loupe` *(v1.1)* / `run` | config `voice` | In `v1.1` `loupe`, starts directly in voice mode; in `run`, sets Piper voice name or `.onnx` path. |
+| `--ui` / `--no-ui` | `loupe` *(v1.1)* | `--ui` | Open `http://127.0.0.1:7420` in the default browser on startup or keep terminal-only. |
+| `--provider` | `loupe`, `run` | `ollama` | LLM provider: `ollama` or `hf`. |
+| `--llm-model` | `loupe`, `run` | config `llm_model` | Override the planner/chat LLM model name. |
+| `--model` | `run`, `hear` | config `stt_model` | Whisper STT model size (e.g. `small.en`). |
+| `--backend` | `run`, `hear` | `auto` | STT backend: `auto`, `mlx`, or `faster`. |
+| `--tts` | `run` | `auto` | TTS backend: `auto`, `piper`, or `say`. |
+| `--workspace` | `loupe`, `run` | current directory | Initial workspace root folder. |
+| `--port` | `loupe`, `run` | `7420` | Localhost port for the FastAPI + WebSocket server (`127.0.0.1` only). |
+| `--no-server` | `loupe`, `run` | `false` | Disable the localhost FastAPI + WebSocket server. |
+| `--echo` / `--no-echo` | `run` | `--no-echo` | Use the legacy echo responder instead of the LLM agent. |
+| `--wake-word` | `run` | config `wake_word` | `openWakeWord` built-in model name (default `hey_jarvis`). |
+| `--wake-model-path` | `run` | `None` | Path to a custom `.onnx` wake-word model (overrides `--wake-word`). |
+| `--wake-threshold` | `run` | `0.5` | Wake-word detection confidence threshold. |
+| `--vad-threshold` | `listen-test`, `hear`, `run` | `0.5` | Silero VAD speech probability threshold. |
+| `--silence-ms` | `listen-test`, `hear`, `run` | `700` | Trailing silence (ms) that ends an utterance. |
+| `--pre-roll-ms` | `listen-test`, `hear`, `run` | `300` | Pre-roll audio buffer (ms) kept before `speech_start`. |
+| `--follow-up-s` | `run` | `8.0` | Seconds to stay in `LISTENING` after Loupe answers. |
+| `--device` | `listen-test`, `hear`, `run` | system default | Optional microphone input device index or name. |
+| `--once` | `hear` | `false` | Exit after transcribing a single utterance. |
+| `--skip-downloads` | `setup` | `false` | Skip downloading Whisper, Piper, wake-word, and Ollama models. |
+| `--non-interactive` | `setup` | `false` | Do not prompt interactively for `HF_TOKEN`. |
+
+### REPL Slash Commands (`loupe>` — v1.1)
+
+| Slash Command | Description |
+| :--- | :--- |
+| `/type` | Switch the active session to **typing mode** (keyboard chat; mutes mic wake listener). |
+| `/voice` | Switch the active session to **voice mode** (wake word + speech + spoken replies). |
+| `/ui` | Open the local browser UI at `http://127.0.0.1:7420`. |
+| `/models` | List configured and locally available Ollama / Hugging Face / STT / TTS models. |
+| `/model <name>` | Switch the active LLM model mid-session. |
+| `/provider <ollama\|hf>` | Switch between local Ollama and Hugging Face Inference API. |
+| `/project <name\|path>` | Switch the active workspace root (same as spoken *"open project"*). |
+| `/status` | Show mode, active model, workspace, git branch, and server status. |
+| `/history` | Display recent turns in the current session. |
+| `/undo` | Restore files from the most recent write snapshot. |
+| `/redo` | Re-apply the most recently undone write snapshot. |
+| `/remember <note>` | Append a persistent note to workspace `LOUPE.md`. |
+| `/yesterday` | Summarize the previous session from `~/.loupe/loupe.db`. |
+| `/continue` | Reload the previous session's compacted context. |
+| `/clear` | Clear the terminal screen without wiping session memory. |
+| `/help` | Show all slash commands and shortcuts. |
+| `/quit` / `/exit` | Cleanly shut down the session, voice loop, and local server. |
 
 ### Key Voice Commands
 
@@ -387,7 +562,7 @@ loupe/
 
 ## Roadmap
 
-17 focused phases from foundation (`v0.1.0`) to production release (`v1.0.0`). See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
+18 focused phases from foundation (`v0.1.0`) through the dual-mode global REPL and browser UI (`v1.1.0`). See [CHANGELOG.md](CHANGELOG.md) for detailed release notes.
 
 | Phase | Tag | Milestone | Status |
 | :---: | :---: | :--- | :---: |
@@ -408,6 +583,7 @@ loupe/
 | 15 | `v0.9.0` | Antigravity-style React + Vite + Tailwind + Tauri desktop UI | Done |
 | 16 | `v0.9.1` | Coverage (80%+), 20 voice evals, failure handling, CI & latency tracker | Done |
 | 17 | `v1.0.0` | `loupe setup`, PyPI extras, `CHANGELOG.md`, release CI & `v1.0.0` | Done |
+| 18 | `v1.1.0` | Global `loupe` REPL (banner, models, `/type` & `/voice`) + browser UI at `127.0.0.1:7420` | Spec |
 
 ---
 
@@ -429,7 +605,7 @@ Loupe is designed to be safe even when speech recognition mishears a word or an 
 **Guardrails built into the confirmation protocol:**
 
 - **Fail closed** — silence, ambiguity, background noise, or a timeout always cancels the action.
-- **Concrete previews** — Loupe summarizes *what* will change (path, command, diff size, or recipient) and renders it in the desktop UI before asking.
+- **Concrete previews** — Loupe summarizes *what* will change (path, command, diff size, or recipient) and renders it in the terminal and browser UI before asking.
 - **Instant cancel** — saying `"cancel"`, `"stop"`, or `"no"` aborts the pending action immediately and returns to `Idle`.
 - **No chained bypasses** — each distinct destructive call gets its own confirmation token; approving one write never silently authorizes a shell command or send.
 - **Local audit trail** — every proposed, confirmed, denied, and executed action is logged locally under `data/` (gitignored).
