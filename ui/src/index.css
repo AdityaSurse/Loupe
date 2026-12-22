@@ -181,9 +181,107 @@ body,
   animation: mic-ring-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
+@keyframes step-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.step-slide-in {
+  animation: step-slide-in 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modal-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes backdrop-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes check-pop {
+  0% {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.palette-in {
+  animation: modal-in 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.palette-out {
+  animation: modal-out 150ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.backdrop-in {
+  animation: backdrop-in 150ms ease-out forwards;
+}
+
+.backdrop-out {
+  animation: backdrop-out 150ms ease-in forwards;
+}
+
+.check-pop {
+  animation: check-pop 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mic-pulse-ring {
     animation: none;
     opacity: 0.4;
+  }
+  .step-slide-in,
+  .palette-in,
+  .palette-out,
+  .backdrop-in,
+  .backdrop-out,
+  .check-pop {
+    animation: none;
   }
 }

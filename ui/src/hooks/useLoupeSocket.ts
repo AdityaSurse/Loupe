@@ -3,6 +3,7 @@ import type {
   ConfirmPrompt,
   DrawerTab,
   FileEntry,
+  GitChangeCode,
   InputMode,
   LoupeEvent,
   OrbState,
@@ -68,7 +69,9 @@ export interface LoupeState {
   partialTranscript: string;
   tasks: TaskStep[];
   touchedFiles: Set<string>;
+  gitStatus: Record<string, GitChangeCode>;
   confirmPrompt: ConfirmPrompt | null;
+  voiceConfirmedToken: number;
   drawerTabs: DrawerTab[];
   activeDrawerId: string | null;
   setActiveDrawerId: (id: string | null) => void;
@@ -80,7 +83,7 @@ export interface LoupeState {
   setMode: (nextMode: InputMode) => void;
   toggleMic: () => void;
   sendConfirm: (approved: boolean) => void;
-  openFile: (entry: FileEntry) => Promise<void>;
+  openFile: (entry: FileEntry, preferDiff?: boolean) => Promise<void>;
   rootEntries: FileEntry[];
   loadDirectory: (path: string) => Promise<FileEntry[]>;
   refreshTree: () => Promise<void>;
@@ -106,7 +109,9 @@ export function useLoupeSocket(): LoupeState {
   const [partialTranscript, setPartialTranscript] = useState("");
   const [tasks, setTasks] = useState<TaskStep[]>([]);
   const [touchedFiles, setTouchedFiles] = useState<Set<string>>(() => new Set());
+  const [gitStatus, setGitStatus] = useState<Record<string, GitChangeCode>>({});
   const [confirmPrompt, setConfirmPrompt] = useState<ConfirmPrompt | null>(null);
+  const [voiceConfirmedToken, setVoiceConfirmedToken] = useState(0);
   const [drawerTabs, setDrawerTabs] = useState<DrawerTab[]>([]);
   const [activeDrawerId, setActiveDrawerId] = useState<string | null>(null);
   const [rootEntries, setRootEntries] = useState<FileEntry[]>([]);
@@ -152,7 +157,20 @@ export function useLoupeSocket(): LoupeState {
   }, []);
 
   const openFile = useCallback(
-    async (entry: FileEntry) => {
+    async (entry: FileEntry, preferDiff = false) => {
+      if (preferDiff) {
+        const diffTab = drawerTabs.find(
+          (t) =>
+            t.kind === "diff" &&
+            (t.path === entry.path ||
+              t.path?.endsWith(`/${entry.path}`) ||
+              t.title === entry.name),
+        );
+        if (diffTab) {
+          setActiveDrawerId(diffTab.id);
+          return;
+        }
+      }
       const kind = classifyArtifact(entry.path);
       if (kind === "office" || kind === "video") {
         upsertTab({
@@ -180,7 +198,7 @@ export function useLoupeSocket(): LoupeState {
         // Ignore transient fetch errors.
       }
     },
-    [upsertTab],
+    [drawerTabs, upsertTab],
   );
 
   const sendMessage = useCallback((text: string) => {
@@ -296,7 +314,16 @@ export function useLoupeSocket(): LoupeState {
             if (list.length > 0) setAvailableModels(list);
           }
           if (typeof payload.workspace === "string") setWorkspace(payload.workspace);
+          if (payload.git_status && typeof payload.git_status === "object") {
+            setGitStatus(payload.git_status as Record<string, GitChangeCode>);
+          }
           void refreshTree();
+          break;
+        }
+        case "git_status": {
+          if (payload.files && typeof payload.files === "object") {
+            setGitStatus(payload.files as Record<string, GitChangeCode>);
+          }
           break;
         }
         case "mode_change": {
@@ -355,6 +382,13 @@ export function useLoupeSocket(): LoupeState {
           setPartialTranscript("");
           if (text) {
             const spoken = event.source !== "browser";
+            const lower = text.toLowerCase();
+            if (
+              spoken &&
+              (lower === "confirm" || lower === "yes" || lower === "yes, do it" || lower === "yes do it")
+            ) {
+              setVoiceConfirmedToken((n) => n + 1);
+            }
             lastUserPromptRef.current = { text, at: now };
             pendingToolsRef.current = [];
             setTranscripts((prev) => [
@@ -513,6 +547,11 @@ export function useLoupeSocket(): LoupeState {
           const argPath = typeof args.path === "string" ? args.path : undefined;
           if (argPath) {
             setTouchedFiles((prev) => new Set(prev).add(argPath));
+            if (tool === "write_file" || tool === "apply_patch") {
+              setGitStatus((prev) => (prev[argPath] ? prev : { ...prev, [argPath]: "M" }));
+            } else if (tool === "delete") {
+              setGitStatus((prev) => ({ ...prev, [argPath]: "D" }));
+            }
           }
           const summary = argPath
             ? argPath
@@ -527,9 +566,14 @@ export function useLoupeSocket(): LoupeState {
             status: "running",
             startedAt: now,
             summary,
+            args,
           };
           pendingToolsRef.current = [...pendingToolsRef.current, step];
-          setTasks((prev) => [step, ...prev.slice(0, 39)]);
+          setTasks((prev) => {
+            const retried = prev.length > 0 && prev[0].tool === tool && prev[0].status === "error";
+            const nextStep = retried ? { ...step, retried: true } : step;
+            return [nextStep, ...prev.slice(0, 39)];
+          });
           break;
         }
         case "tool_result": {
@@ -541,7 +585,7 @@ export function useLoupeSocket(): LoupeState {
             result.startsWith("Blocked") ||
             result.startsWith("Cancelled");
           pendingToolsRef.current = pendingToolsRef.current.map((step) => {
-            if (step.tool === tool && step.status === "running") {
+            if (step.tool === tool && (step.status === "running" || step.status === "waiting")) {
               return {
                 ...step,
                 status: isErr ? "error" : "done",
@@ -552,7 +596,9 @@ export function useLoupeSocket(): LoupeState {
             return step;
           });
           setTasks((prev) => {
-            const idx = prev.findIndex((t) => t.tool === tool && t.status === "running");
+            const idx = prev.findIndex(
+              (t) => t.tool === tool && (t.status === "running" || t.status === "waiting"),
+            );
             if (idx === -1) return prev;
             const next = [...prev];
             next[idx] = {
@@ -569,20 +615,50 @@ export function useLoupeSocket(): LoupeState {
         case "confirm_request": {
           const tool = String(payload.tool ?? "action");
           const preview = typeof payload.preview === "string" ? payload.preview : undefined;
+          const rawTargets = Array.isArray(payload.targets)
+            ? payload.targets.map((x) => String(x))
+            : [];
+          const headerMatches = preview
+            ? Array.from(preview.matchAll(/^\+\+\+\s+(?:b\/)?(.+)$/gm)).map((m) => m[1].trim())
+            : [];
+          const targets =
+            rawTargets.length > 0
+              ? rawTargets
+              : headerMatches.length > 0
+                ? headerMatches
+                : typeof payload.path === "string"
+                  ? [payload.path]
+                  : [];
+          const timeoutS =
+            typeof payload.timeout_s === "number" && payload.timeout_s > 0
+              ? payload.timeout_s
+              : 30;
           setConfirmPrompt({
             tool,
             risk: String(payload.risk ?? "write"),
             summary: String(payload.summary ?? "Confirm this action?"),
             preview,
+            targets,
+            timeoutS,
+          });
+          setTasks((prev) => {
+            const idx = prev.findIndex((t) => t.tool === tool && t.status === "running");
+            if (idx === -1) return prev;
+            const next = [...prev];
+            next[idx] = { ...next[idx], status: "waiting" };
+            return next;
           });
           if (
             preview &&
             (preview.includes("@@") || preview.startsWith("---") || preview.startsWith("+++"))
           ) {
+            const headerMatch = preview.match(/^\+\+\+\s+(?:b\/)?(.+)$/m);
+            const diffPath = headerMatch ? headerMatch[1].trim() : undefined;
             upsertTab({
               id: `diff:${tool}`,
               kind: "diff",
-              title: `Diff • ${tool}`,
+              title: diffPath ? diffPath.split("/").pop() ?? diffPath : `Diff • ${tool}`,
+              path: diffPath,
               diff: preview,
               timestamp: now,
             });
@@ -594,6 +670,7 @@ export function useLoupeSocket(): LoupeState {
           const name = String(payload.name ?? filePath.split("/").pop() ?? "output");
           if (filePath) {
             setTouchedFiles((prev) => new Set(prev).add(filePath).add(name));
+            setGitStatus((prev) => ({ ...prev, [filePath]: "A" }));
             upsertTab({
               id: `file:${filePath}`,
               kind: classifyArtifact(name),
@@ -689,7 +766,9 @@ export function useLoupeSocket(): LoupeState {
     partialTranscript,
     tasks,
     touchedFiles,
+    gitStatus,
     confirmPrompt,
+    voiceConfirmedToken,
     drawerTabs,
     activeDrawerId,
     setActiveDrawerId,
