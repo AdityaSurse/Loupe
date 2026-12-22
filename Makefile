@@ -1,4 +1,4 @@
-.PHONY: install test lint build-ui build-dmg
+.PHONY: install test lint ui
 
 PYTHON ?= .venv/bin/python
 PIP ?= $(PYTHON) -m pip
@@ -13,8 +13,8 @@ lint:
 	$(PYTHON) -m ruff check src tests
 	$(PYTHON) -m ruff format --check src tests
 
-build-ui:
+ui:
 	cd ui && npm run build
-
-build-dmg:
-	cd ui && npx @tauri-apps/cli build --bundles dmg
+	rm -rf src/loupe/server/static
+	mkdir -p src/loupe/server/static
+	cp -R ui/dist/. src/loupe/server/static/

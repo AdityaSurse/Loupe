@@ -20,6 +20,7 @@ class EventType(StrEnum):
 
     WAKE = "wake"
     STATE_CHANGE = "state_change"
+    MODE_CHANGE = "mode_change"
     MIC_LEVEL = "mic_level"
     SPEECH_START = "speech_start"
     SPEECH_END = "speech_end"
