@@ -34,20 +34,28 @@ def test_all_subpackages_have_init_and_version_is_1_1_0() -> None:
 
 
 def test_root_flags_and_subcommands_coexist(tmp_path: Path) -> None:
+    from unittest.mock import patch
+
     runner = CliRunner()
 
     ver = runner.invoke(app, ["--version"])
     assert ver.exit_code == 0
     assert "1.1.0" in ver.stdout
 
-    default = runner.invoke(app, [])
-    assert default.exit_code == 0
-    assert "Loupe v1.1.0" in default.stdout
+    with patch("loupe.cli.repl.run_repl") as mock_repl:
+        default = runner.invoke(app, [])
+        assert default.exit_code == 0
+        mock_repl.assert_called_once()
+        assert mock_repl.call_args.kwargs["mode"] == "typing"
+        assert mock_repl.call_args.kwargs["web"] is False
 
-    flagged = runner.invoke(app, ["--voice", "--web", "--cwd", str(tmp_path)])
-    assert flagged.exit_code == 0
-    assert "mode=voice" in flagged.stdout
-    assert "web=True" in flagged.stdout
+    with patch("loupe.cli.repl.run_repl") as mock_repl:
+        flagged = runner.invoke(app, ["--voice", "--web", "--cwd", str(tmp_path)])
+        assert flagged.exit_code == 0
+        mock_repl.assert_called_once()
+        assert mock_repl.call_args.kwargs["mode"] == "voice"
+        assert mock_repl.call_args.kwargs["web"] is True
+        assert mock_repl.call_args.kwargs["cwd"] == tmp_path.resolve()
 
     conflict = runner.invoke(app, ["--voice", "--type"])
     assert conflict.exit_code == 2
