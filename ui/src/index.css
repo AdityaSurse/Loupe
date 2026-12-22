@@ -1,80 +1,182 @@
 @import "tailwindcss";
 
-@theme {
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", monospace;
-}
-
 :root {
   color-scheme: dark;
-  background-color: #09090b;
-  color: #f4f4f5;
+
+  /* Core obsidian palette */
+  --bg: #07070A;
+  --surface: #0E0E13;
+  --raised: #15151C;
+  --border: #23232E;
+  --border-strong: #34344A;
+
+  /* Typography colors */
+  --text: #F5F5F7;
+  --muted: #8B8B9A;
+  --faint: #5A5A68;
+
+  /* Accent & semantic */
+  --accent: #E11D74;
+  --accent-hover: #FF2E8A;
+  --accent-soft: rgba(225, 29, 116, 0.14);
+  --success: #22C55E;
+  --warning: #F59E0B;
+  --danger: #EF4444;
+  --info: #6366F1;
+
+  /* Fonts */
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", monospace;
+
+  /* Radii */
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-composer: 16px;
+
+  /* Shell dimensions */
+  --topbar-h: 56px;
+  --sidebar-l: 280px;
+  --sidebar-r: 360px;
+}
+
+@theme {
+  --color-bg: #07070A;
+  --color-surface: #0E0E13;
+  --color-raised: #15151C;
+  --color-border: #23232E;
+  --color-border-strong: #34344A;
+  --color-ink: #F5F5F7;
+  --color-muted: #8B8B9A;
+  --color-faint: #5A5A68;
+  --color-accent: #E11D74;
+  --color-accent-hover: #FF2E8A;
+  --color-accent-soft: rgba(225, 29, 116, 0.14);
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+  --color-danger: #EF4444;
+  --color-info: #6366F1;
+
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", "Menlo", monospace;
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-composer: 16px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 html,
 body,
 #root {
   height: 100%;
+  width: 100%;
   margin: 0;
+  padding: 0;
   overflow: hidden;
-  background-color: #09090b;
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
 }
 
+/* Silk static fallback (no WebGL / prefers-reduced-motion) */
+.silk-fallback {
+  background:
+    radial-gradient(ellipse 55% 42% at 50% 28%, rgba(225, 29, 116, 0.11) 0%, transparent 72%),
+    linear-gradient(135deg, #07070A 0%, #14141C 38%, #0A0A0F 68%, #1A1A22 100%);
+}
+
+/* Sharp grid layout shell */
+.loupe-shell {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: var(--topbar-h) auto minmax(0, 1fr);
+  height: 100vh;
+  width: 100vw;
+  overflow: hidden;
+}
+
+.loupe-workbench {
+  display: grid;
+  grid-template-columns: var(--left-w, 280px) minmax(0, 1fr) var(--right-w, 360px);
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 1100px) {
+  .loupe-workbench {
+    grid-template-columns: var(--left-w, 280px) minmax(0, 1fr) 0px;
+  }
+  .loupe-right-panel {
+    display: none;
+  }
+  .loupe-compact-tabs {
+    display: flex !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .loupe-workbench {
+    grid-template-columns: 0px minmax(0, 1fr) 0px;
+  }
+  .loupe-left-panel,
+  .loupe-right-panel {
+    display: none;
+  }
+}
+
+/* Sharp dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-strong);
+}
+
+/* Crisp orb & caret animations */
 @keyframes orb-breathe {
   0%, 100% {
-    transform: scale(0.96);
-    opacity: 0.85;
+    transform: scale(0.97);
   }
   50% {
-    transform: scale(1.04);
-    opacity: 1;
+    transform: scale(1.03);
   }
 }
 
 @keyframes orb-swirl {
-  0% {
-    transform: rotate(0deg) scale(1);
-  }
-  50% {
-    transform: rotate(180deg) scale(1.04);
-  }
-  100% {
-    transform: rotate(360deg) scale(1);
-  }
-}
-
-@keyframes orb-swirl-reverse {
-  0% {
-    transform: rotate(360deg);
-  }
-  100% {
+  from {
     transform: rotate(0deg);
   }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
-@keyframes orb-speak-pulse {
+@keyframes orb-speak {
   0%, 100% {
     transform: scale(0.98);
-    filter: brightness(1);
   }
-  35% {
-    transform: scale(1.09);
-    filter: brightness(1.25);
-  }
-  65% {
-    transform: scale(1.02);
-    filter: brightness(1.1);
-  }
-}
-
-@keyframes orb-ring-expand {
-  0% {
-    transform: scale(0.9);
-    opacity: 0.55;
-  }
-  100% {
-    transform: scale(1.38);
-    opacity: 0;
+  50% {
+    transform: scale(1.07);
   }
 }
 
@@ -88,44 +190,17 @@ body,
 }
 
 .orb-idle {
-  animation: orb-breathe 4.4s ease-in-out infinite;
+  animation: orb-breathe 4.2s ease-in-out infinite;
 }
 
 .orb-thinking-ring {
-  animation: orb-swirl 2.4s linear infinite;
-}
-
-.orb-thinking-inner {
-  animation: orb-swirl-reverse 3.2s linear infinite;
+  animation: orb-swirl 2.2s linear infinite;
 }
 
 .orb-speaking {
-  animation: orb-speak-pulse 1.05s ease-in-out infinite;
-}
-
-.orb-ripple {
-  animation: orb-ring-expand 1.5s ease-out infinite;
+  animation: orb-speak 0.9s ease-in-out infinite;
 }
 
 .caret-blink {
   animation: caret-blink 0.9s steps(1, end) infinite;
-}
-
-/* Subtle dark scrollbars */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
 }

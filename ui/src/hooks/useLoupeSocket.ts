@@ -3,14 +3,19 @@ import type {
   ConfirmPrompt,
   DrawerTab,
   FileEntry,
+  InputMode,
   LoupeEvent,
   TaskStep,
   TranscriptLine,
   VoiceState,
 } from "../types";
 
-export const API_BASE = "http://127.0.0.1:7420";
-export const WS_URL = "ws://127.0.0.1:7420/ws";
+const isViteDev = typeof window !== "undefined" && window.location.port === "5173";
+export const API_BASE =
+  typeof window !== "undefined" && !isViteDev && window.location.origin.startsWith("http")
+    ? window.location.origin
+    : "http://127.0.0.1:7420";
+export const WS_URL = API_BASE.replace(/^http/, "ws") + "/ws";
 
 function classifyArtifact(path: string): DrawerTab["kind"] {
   const lower = path.toLowerCase();
@@ -30,10 +35,20 @@ function asVoiceState(value: unknown): VoiceState | null {
   return null;
 }
 
+function asInputMode(value: unknown): InputMode | null {
+  if (value === "typing" || value === "voice") {
+    return value;
+  }
+  return null;
+}
+
 export interface LoupeState {
   connected: boolean;
+  mode: InputMode;
+  micActive: boolean;
   voiceState: VoiceState;
   micDbfs: number;
+  modelName: string;
   workspace: string | null;
   transcripts: TranscriptLine[];
   partialTranscript: string;
@@ -43,6 +58,10 @@ export interface LoupeState {
   drawerTabs: DrawerTab[];
   activeDrawerId: string | null;
   setActiveDrawerId: (id: string | null) => void;
+  sendMessage: (text: string) => void;
+  setMode: (nextMode: InputMode) => void;
+  toggleMic: () => void;
+  sendConfirm: (approved: boolean) => void;
   openFile: (entry: FileEntry) => Promise<void>;
   rootEntries: FileEntry[];
   loadDirectory: (path: string) => Promise<FileEntry[]>;
@@ -51,8 +70,11 @@ export interface LoupeState {
 
 export function useLoupeSocket(): LoupeState {
   const [connected, setConnected] = useState(false);
+  const [mode, setModeState] = useState<InputMode>("typing");
+  const [micActive, setMicActive] = useState(false);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [micDbfs, setMicDbfs] = useState(-60);
+  const [modelName, setModelName] = useState("ollama:qwen2.5:7b");
   const [workspace, setWorkspace] = useState<string | null>(null);
   const [transcripts, setTranscripts] = useState<TranscriptLine[]>([]);
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -128,6 +150,52 @@ export function useLoupeSocket(): LoupeState {
     [upsertTab],
   );
 
+  const sendMessage = useCallback((text: string) => {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ action: "message", text: cleaned }));
+      return;
+    }
+    void fetch(`${API_BASE}/message`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: cleaned }),
+    });
+  }, []);
+
+  const setMode = useCallback((nextMode: InputMode) => {
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ action: "set_mode", mode: nextMode }));
+      return;
+    }
+    void fetch(`${API_BASE}/mode`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: nextMode }),
+    });
+  }, []);
+
+  const toggleMic = useCallback(() => {
+    setMode(mode === "voice" ? "typing" : "voice");
+  }, [mode, setMode]);
+
+  const sendConfirm = useCallback((approved: boolean) => {
+    setConfirmPrompt(null);
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ action: "confirm", approved }));
+      return;
+    }
+    void fetch(`${API_BASE}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approved }),
+    });
+  }, []);
+
   const handleEvent = useCallback(
     (event: LoupeEvent) => {
       const payload = event.payload ?? {};
@@ -137,8 +205,18 @@ export function useLoupeSocket(): LoupeState {
         case "hello": {
           const st = asVoiceState(payload.state);
           if (st) setVoiceState(st);
+          const m = asInputMode(payload.mode);
+          if (m) setModeState(m);
+          if (typeof payload.mic_active === "boolean") setMicActive(payload.mic_active);
+          if (typeof payload.model === "string" && payload.model) setModelName(payload.model);
           if (typeof payload.workspace === "string") setWorkspace(payload.workspace);
           void refreshTree();
+          break;
+        }
+        case "mode_change": {
+          const m = asInputMode(payload.mode);
+          if (m) setModeState(m);
+          if (typeof payload.mic_active === "boolean") setMicActive(payload.mic_active);
           break;
         }
         case "state_change": {
@@ -156,6 +234,12 @@ export function useLoupeSocket(): LoupeState {
           }
           break;
         }
+        case "thinking": {
+          if (typeof payload.provider === "string" && typeof payload.model === "string") {
+            setModelName(`${payload.provider}:${payload.model}`);
+          }
+          break;
+        }
         case "partial_transcript": {
           setPartialTranscript(String(payload.text ?? ""));
           break;
@@ -165,7 +249,7 @@ export function useLoupeSocket(): LoupeState {
           setPartialTranscript("");
           if (text) {
             setTranscripts((prev) => [
-              ...prev.slice(-40),
+              ...prev.slice(-60),
               { id: `u_${now}_${prev.length}`, speaker: "user", text, timestamp: now },
             ]);
           }
@@ -176,14 +260,21 @@ export function useLoupeSocket(): LoupeState {
           const text = String(payload.text ?? "").trim();
           if (text) {
             setTranscripts((prev) => [
-              ...prev.slice(-40),
+              ...prev.slice(-60),
               { id: `l_${now}_${prev.length}`, speaker: "loupe", text, timestamp: now },
             ]);
           }
           break;
         }
         case "reply": {
+          const say = String(payload.say ?? "").trim();
           const show = String(payload.show ?? "").trim();
+          if (event.source === "brain.agent" && (say || show)) {
+            setTranscripts((prev) => [
+              ...prev.slice(-60),
+              { id: `r_${now}_${prev.length}`, speaker: "loupe", text: say || show, timestamp: now },
+            ]);
+          }
           if (show.includes("```") || show.includes("@@")) {
             upsertTab({
               id: `reply:${now}`,
@@ -254,7 +345,10 @@ export function useLoupeSocket(): LoupeState {
             summary: String(payload.summary ?? "Confirm this action?"),
             preview,
           });
-          if (preview && (preview.includes("@@") || preview.startsWith("---") || preview.startsWith("+++"))) {
+          if (
+            preview &&
+            (preview.includes("@@") || preview.startsWith("---") || preview.startsWith("+++"))
+          ) {
             upsertTab({
               id: `diff:${tool}`,
               kind: "diff",
@@ -270,10 +364,9 @@ export function useLoupeSocket(): LoupeState {
           const name = String(payload.name ?? filePath.split("/").pop() ?? "output");
           if (filePath) {
             setTouchedFiles((prev) => new Set(prev).add(filePath).add(name));
-            const kind = classifyArtifact(name);
             upsertTab({
               id: `file:${filePath}`,
-              kind,
+              kind: classifyArtifact(name),
               title: name,
               path: filePath,
               timestamp: now,
@@ -341,8 +434,11 @@ export function useLoupeSocket(): LoupeState {
 
   return {
     connected,
+    mode,
+    micActive,
     voiceState,
     micDbfs,
+    modelName,
     workspace,
     transcripts,
     partialTranscript,
@@ -352,6 +448,10 @@ export function useLoupeSocket(): LoupeState {
     drawerTabs,
     activeDrawerId,
     setActiveDrawerId,
+    sendMessage,
+    setMode,
+    toggleMic,
+    sendConfirm,
     openFile,
     rootEntries,
     loadDirectory,

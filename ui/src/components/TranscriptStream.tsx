@@ -13,40 +13,56 @@ export function TranscriptStream({ lines, partial }: TranscriptStreamProps) {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [lines.length, partial]);
 
-  const recent = lines.slice(-10);
-
   return (
-    <div className="mx-auto mt-6 flex w-full max-w-2xl flex-1 flex-col justify-end overflow-y-auto px-6 pb-4">
-      <div className="space-y-3">
-        {recent.length === 0 && !partial && (
-          <p className="text-center text-sm text-zinc-500">
-            Hands-free mode active. Your words appear in{" "}
-            <span className="text-zinc-100">white</span>, Loupe&apos;s in{" "}
-            <span className="text-violet-400">purple</span>.
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-y-auto px-6 py-4">
+      {lines.length === 0 && !partial && (
+        <div className="m-auto max-w-md rounded-[10px] border border-[#23232E] bg-[#0E0E13] px-5 py-4 text-center">
+          <p
+            className="text-sm font-semibold text-[#F5F5F7]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Ready for input
           </p>
-        )}
+          <p className="mt-1 text-xs text-[#8B8B9A]">
+            Type below or toggle Voice mode in the top bar. Your turns appear in{" "}
+            <span className="text-[#F5F5F7]">white</span>, Loupe&apos;s in{" "}
+            <span className="text-[#E11D74]">magenta</span>.
+          </p>
+        </div>
+      )}
 
-        {recent.map((line) => (
+      {lines.map((line) => {
+        const isUser = line.speaker === "user";
+        return (
           <div
             key={line.id}
-            className={`text-center leading-relaxed ${
-              line.speaker === "user"
-                ? "text-base font-medium text-white"
-                : "text-base font-normal text-violet-300"
-            }`}
+            className={[
+              "rounded-[10px] border px-4 py-3 text-sm leading-relaxed",
+              isUser
+                ? "ml-auto max-w-[82%] border-[#34344A] bg-[#15151C] text-[#F5F5F7]"
+                : "mr-auto max-w-[88%] border-[#23232E] bg-[#0E0E13] text-[#F5F5F7]",
+            ].join(" ")}
           >
-            {line.text}
+            <div
+              className={[
+                "mb-1 font-mono text-[10px] font-semibold uppercase tracking-wider",
+                isUser ? "text-[#8B8B9A]" : "text-[#E11D74]",
+              ].join(" ")}
+            >
+              {isUser ? "you" : "loupe"}
+            </div>
+            <div className="whitespace-pre-wrap">{line.text}</div>
           </div>
-        ))}
+        );
+      })}
 
-        {partial && (
-          <div className="text-center text-base font-medium italic text-white/80">
-            {partial}
-            <span className="caret-blink ml-1 inline-block h-4 w-[2px] align-middle bg-emerald-400" />
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
+      {partial && (
+        <div className="ml-auto max-w-[82%] rounded-[10px] border border-[#34344A] bg-[#15151C] px-4 py-3 text-sm italic text-[#8B8B9A]">
+          {partial}
+          <span className="caret-blink ml-1 inline-block h-4 w-[2px] align-middle bg-[#E11D74]" />
+        </div>
+      )}
+      <div ref={endRef} />
     </div>
   );
 }
