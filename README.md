@@ -583,7 +583,7 @@ loupe/
 | 15 | `v0.9.0` | Antigravity-style React + Vite + Tailwind + Tauri desktop UI | Done |
 | 16 | `v0.9.1` | Coverage (80%+), 20 voice evals, failure handling, CI & latency tracker | Done |
 | 17 | `v1.0.0` | `loupe setup`, PyPI extras, `CHANGELOG.md`, release CI & `v1.0.0` | Done |
-| 18 | `v1.1.0` | Global `loupe` REPL (banner, models, `/type` & `/voice`) + browser UI at `127.0.0.1:7420` | Spec |
+| 18 | `v1.1.0` | Global `loupe` REPL (banner, models, `/type` & `/voice`) + browser UI at `127.0.0.1:7420` | Done |
 
 ---
 

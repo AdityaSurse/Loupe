@@ -3,6 +3,20 @@
 All notable changes to **Loupe** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-22 (Phases 18–23)
+### Added
+- Global `loupe` command (`loupe = "loupe.cli:main"`) with `--voice`, `--type`, `--web`, `--cwd PATH`, and `--version` flags while preserving `doctor`, `setup`, `hear`, `listen-test`, `run`, and `version` subcommands.
+- Lathe-inspired interactive terminal UI (`src/loupe/cli/repl.py`): rounded magenta startup banner with `pyfiglet` ASCII logo and configured model list, project/git startup checks, `prompt_toolkit` `loupe>` REPL with `~/.loupe/history`, `Alt+Enter` newlines, `@file` autocomplete and attachment, `"thinking…"` spinner, progressive Markdown output, dim tool step lines, green/red diffs, and full slash commands (`/help`, `/type`, `/voice`, `/speak`, `/web`, `/models`, `/mode`, `/clear`, `/undo`, `/history`, `/exit`).
+- Unified dual-mode `AgentSession` (`src/loupe/session_modes.py`) sharing history, workspace, undo stack, and SQLite memory across typing and background voice modes. Mic runs only in voice mode; replies print in typing mode (spoken only with `/speak on`) and print + speak in voice mode; confirmations route to keyboard (`Proceed? [y/N]`) or voice (`say confirm or cancel`).
+- FastAPI-served local browser UI at `http://127.0.0.1:7420` (bundled into `src/loupe/server/static/` via `make ui`), synced with the terminal REPL over `/ws` and REST (`POST /message`, `POST /mode`). Added chat composer, Send button, server-side mic toggle button (no browser mic), Typing/Voice mode pill, Confirm/Cancel buttons, and red Disconnected banner.
+- `tests/test_packaging.py`, `tests/test_repl.py`, `tests/test_session_modes.py`, and expanded `tests/test_server.py`.
+
+### Removed
+- Retired the `ui/src-tauri/` Tauri shell and `build-dmg` target in favour of the self-served local browser UI.
+
+### Fixed
+- `HashingEmbeddingFunction` now implements `is_legacy`, `get_config`, and `build_from_config` to eliminate ChromaDB deprecation warnings.
+
 ## [1.0.0] - 2026-12-20 (Phase 17)
 ### Added
 - `loupe setup` first-run wizard (microphone permission check, Whisper/Piper/openWakeWord downloads, Ollama model pull, optional `HF_TOKEN` prompt saved to `.env`).
