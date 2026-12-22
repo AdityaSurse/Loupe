@@ -69,7 +69,7 @@ export function App() {
 
   return (
     <>
-      <SilkBackground orbState={loupe.voiceState} />
+      <SilkBackground orbState={loupe.orbState} />
 
       <div className="loupe-shell">
         {/* Top bar — fixed 56px, solid surface, crisp 1px border */}
@@ -230,7 +230,13 @@ export function App() {
               </div>
             ) : (
               <>
-                <VoiceOrb state={loupe.voiceState} micDbfs={loupe.micDbfs} />
+                <VoiceOrb
+                  state={loupe.orbState}
+                  micLevel={loupe.micLevel}
+                  ttsLevel={loupe.ttsLevel}
+                  activeTool={loupe.activeTool}
+                  onToggleVoice={loupe.toggleMic}
+                />
                 <TranscriptStream lines={loupe.transcripts} partial={loupe.partialTranscript} />
 
                 {/* Pinned composer (16px radius, solid surface, sharp 1px border) */}

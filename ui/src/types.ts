@@ -1,4 +1,12 @@
 export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
+export type OrbState =
+  | "idle"
+  | "listening"
+  | "thinking"
+  | "acting"
+  | "speaking"
+  | "waiting_confirm"
+  | "disconnected";
 export type InputMode = "typing" | "voice";
 
 export interface LoupeEvent {

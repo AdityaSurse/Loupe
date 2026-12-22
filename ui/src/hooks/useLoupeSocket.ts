@@ -5,6 +5,7 @@ import type {
   FileEntry,
   InputMode,
   LoupeEvent,
+  OrbState,
   TaskStep,
   TranscriptLine,
   VoiceState,
@@ -28,6 +29,14 @@ function classifyArtifact(path: string): DrawerTab["kind"] {
   return "file";
 }
 
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function dbfsToLevel(dbfs: number): number {
+  return clamp01((dbfs + 55) / 48);
+}
+
 function asVoiceState(value: unknown): VoiceState | null {
   if (value === "idle" || value === "listening" || value === "thinking" || value === "speaking") {
     return value;
@@ -47,7 +56,11 @@ export interface LoupeState {
   mode: InputMode;
   micActive: boolean;
   voiceState: VoiceState;
+  orbState: OrbState;
   micDbfs: number;
+  micLevel: number;
+  ttsLevel: number;
+  activeTool: string | null;
   modelName: string;
   workspace: string | null;
   transcripts: TranscriptLine[];
@@ -74,6 +87,8 @@ export function useLoupeSocket(): LoupeState {
   const [micActive, setMicActive] = useState(false);
   const [voiceState, setVoiceState] = useState<VoiceState>("idle");
   const [micDbfs, setMicDbfs] = useState(-60);
+  const [micLevel, setMicLevel] = useState(0);
+  const [ttsLevel, setTtsLevel] = useState(0);
   const [modelName, setModelName] = useState("ollama:qwen2.5:7b");
   const [workspace, setWorkspace] = useState<string | null>(null);
   const [transcripts, setTranscripts] = useState<TranscriptLine[]>([]);
@@ -221,7 +236,11 @@ export function useLoupeSocket(): LoupeState {
         }
         case "state_change": {
           const st = asVoiceState(payload.to);
-          if (st) setVoiceState(st);
+          if (st) {
+            setVoiceState(st);
+            if (st !== "listening") setMicLevel(0);
+            if (st !== "speaking") setTtsLevel(0);
+          }
           if (st === "idle") {
             setPartialTranscript("");
             setConfirmPrompt(null);
@@ -229,8 +248,21 @@ export function useLoupeSocket(): LoupeState {
           break;
         }
         case "mic_level": {
-          if (typeof payload.dbfs === "number") {
+          if (typeof payload.level === "number") {
+            const lvl = clamp01(payload.level);
+            setMicLevel(lvl);
+            setMicDbfs(-55 + lvl * 48);
+          } else if (typeof payload.dbfs === "number") {
             setMicDbfs(payload.dbfs);
+            setMicLevel(dbfsToLevel(payload.dbfs));
+          }
+          break;
+        }
+        case "tts_level": {
+          if (typeof payload.level === "number") {
+            setTtsLevel(clamp01(payload.level));
+          } else if (typeof payload.dbfs === "number") {
+            setTtsLevel(dbfsToLevel(payload.dbfs));
           }
           break;
         }
@@ -432,12 +464,26 @@ export function useLoupeSocket(): LoupeState {
     };
   }, [handleEvent]);
 
+  const runningTask = tasks.find((t) => t.status === "running");
+  const activeTool = runningTask?.tool ?? null;
+  const orbState: OrbState = !connected
+    ? "disconnected"
+    : confirmPrompt
+      ? "waiting_confirm"
+      : runningTask
+        ? "acting"
+        : voiceState;
+
   return {
     connected,
     mode,
     micActive,
     voiceState,
+    orbState,
     micDbfs,
+    micLevel,
+    ttsLevel,
+    activeTool,
     modelName,
     workspace,
     transcripts,
