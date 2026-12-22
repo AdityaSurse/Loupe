@@ -81,16 +81,12 @@ def _launch_interactive(
     web: bool,
     cwd: Path,
 ) -> None:
-    """Entry hook for the interactive ``loupe>`` REPL (implemented in Phase 20)."""
-    console.print(
-        f"[bold violet]Loupe v{__version__}[/bold violet] — "
-        f"mode=[bold]{mode}[/bold], cwd=[cyan]{cwd}[/cyan], web={web}"
-    )
-    console.print(
-        "[dim]Interactive REPL launches here (Phase 20). "
-        "Run [bold]loupe run[/bold] for the active voice loop or "
-        "[bold]loupe --help[/bold] for all commands.[/dim]"
-    )
+    """Launch the interactive Lathe-style ``loupe>`` REPL."""
+    from loupe.cli.repl import run_repl
+
+    settings = load_settings()
+    configure_logging(settings.log_level)
+    run_repl(cwd=cwd, mode=mode, web=web, settings=settings)
 
 
 def _version_callback(value: bool) -> None:
