@@ -1,4 +1,5 @@
 export type VoiceState = "idle" | "listening" | "thinking" | "speaking";
+export type InputMode = "typing" | "voice";
 
 export interface LoupeEvent {
   type: string;

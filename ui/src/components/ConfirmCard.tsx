@@ -3,9 +3,11 @@ import type { ConfirmPrompt } from "../types";
 
 interface ConfirmCardProps {
   prompt: ConfirmPrompt;
+  onConfirm: () => void;
+  onCancel: () => void;
 }
 
-export function ConfirmCard({ prompt }: ConfirmCardProps) {
+export function ConfirmCard({ prompt, onConfirm, onCancel }: ConfirmCardProps) {
   const isDestructive = prompt.risk.toLowerCase() === "destructive";
 
   return (
@@ -41,11 +43,27 @@ export function ConfirmCard({ prompt }: ConfirmCardProps) {
           </pre>
         )}
 
-        <div className="mt-5 flex items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-center">
-          <p className="text-sm font-medium tracking-wide text-zinc-100">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3">
+          <p className="text-sm font-medium tracking-wide text-zinc-200">
             Say <span className="text-emerald-400">confirm</span> or{" "}
             <span className="text-rose-400">cancel</span>
           </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 py-1.5 text-sm font-medium text-rose-200 transition-colors hover:bg-rose-500/25"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={onConfirm}
+              className="rounded-lg border border-emerald-500/40 bg-emerald-500/20 px-4 py-1.5 text-sm font-medium text-emerald-200 transition-colors hover:bg-emerald-500/30"
+            >
+              Confirm
+            </button>
+          </div>
         </div>
       </div>
     </div>

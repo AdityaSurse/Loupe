@@ -120,5 +120,30 @@ def test_websocket_streams_every_event_bus_event(tmp_path: Path) -> None:
                 assert msg["type"] == ev_type.value
                 for key, value in payload.items():
                     assert msg["payload"][key] == value
+
+            # Typed browser message sent over /ws echoes back as a transcript event.
+            ws.send_json({"action": "message", "text": "hello from browser"})
+            echoed = ws.receive_json()
+            assert echoed["type"] == EventType.TRANSCRIPT.value
+            assert echoed["source"] == "browser"
+            assert echoed["payload"]["text"] == "hello from browser"
+
+            # Mode toggle tells the server to switch between typing and voice.
+            ws.send_json({"action": "set_mode", "mode": "voice"})
+            mode_evt = ws.receive_json()
+            assert mode_evt["type"] == EventType.MODE_CHANGE.value
+            assert mode_evt["payload"]["mode"] == "voice"
+    finally:
+        memory.close()
+
+
+def test_server_serves_built_static_ui(tmp_path: Path) -> None:
+    app, _bus, _session, _registry, memory, _ws, _other = _build_test_stack(tmp_path)
+    try:
+        client = TestClient(app)
+        resp = client.get("/")
+        assert resp.status_code == 200
+        assert "text/html" in resp.headers["content-type"]
+        assert '<div id="root"></div>' in resp.text
     finally:
         memory.close()

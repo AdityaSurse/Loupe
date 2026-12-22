@@ -1,28 +1,33 @@
-"""FastAPI + WebSocket server bound strictly to 127.0.0.1:7420."""
+"""FastAPI + WebSocket server bound strictly to 127.0.0.1:7420, serving the browser UI."""
 
 from __future__ import annotations
 
 import asyncio
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from loupe import __version__
-from loupe.events import Event, EventBus
+from loupe.events import Event, EventBus, EventType
 from loupe.log import get_logger
 from loupe.memory import MemoryStore
 from loupe.session import Session
 from loupe.tools import ToolRegistry, WorkspaceViolationError
 
+if TYPE_CHECKING:
+    from loupe.session_modes import AgentSession
+
 logger = get_logger(__name__)
 
 SERVER_HOST: str = "127.0.0.1"
 DEFAULT_SERVER_PORT: int = 7420
+STATIC_DIR: Path = Path(__file__).resolve().parent / "static"
 
 
 class WorkspaceRequest(BaseModel):
@@ -32,6 +37,14 @@ class WorkspaceRequest(BaseModel):
 class ConfirmRequest(BaseModel):
     approved: bool = True
     text: str | None = None
+
+
+class MessageRequest(BaseModel):
+    text: str
+
+
+class ModeRequest(BaseModel):
+    mode: str
 
 
 class WebSocketHub:
@@ -83,18 +96,20 @@ def create_app(
     *,
     bus: EventBus,
     session: Session | None = None,
+    agent_session: AgentSession | None = None,
     registry: ToolRegistry | None = None,
     memory: MemoryStore | None = None,
+    static_dir: Path | None = None,
 ) -> FastAPI:
-    """Create the local FastAPI app driving Loupe over ``/ws`` and REST."""
+    """Create the local FastAPI app serving the browser UI, REST routes, and ``/ws``."""
     app = FastAPI(title="Loupe Server", version=__version__)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
             "http://localhost:5173",
             "http://127.0.0.1:5173",
-            "http://localhost:1420",
-            "tauri://localhost",
+            "http://localhost:7420",
+            "http://127.0.0.1:7420",
         ],
         allow_methods=["*"],
         allow_headers=["*"],
@@ -103,6 +118,74 @@ def create_app(
     hub = WebSocketHub(bus)
     hub.attach()
     app.state.hub = hub
+    bg_tasks: set[asyncio.Task[Any]] = set()
+
+    ui_dir = static_dir or STATIC_DIR
+    assets_dir = ui_dir / "assets"
+    if assets_dir.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+
+    def _current_state() -> str:
+        if agent_session is not None:
+            return agent_session.voice_state
+        if session is not None:
+            return session.state.value
+        return "idle"
+
+    def _current_mode() -> str:
+        if agent_session is not None:
+            return agent_session.mode.value
+        return "voice" if session is not None else "typing"
+
+    def _mic_active() -> bool:
+        return agent_session.mic_active if agent_session is not None else False
+
+    async def _handle_message(text: str) -> dict[str, Any]:
+        cleaned = text.strip()
+        if not cleaned:
+            return {"accepted": False}
+        await bus.emit(
+            EventType.TRANSCRIPT,
+            source="browser",
+            text=cleaned,
+            language="en",
+            duration=0.0,
+        )
+        if agent_session is not None:
+            task = asyncio.create_task(agent_session.handle_input(cleaned, source="browser"))
+            bg_tasks.add(task)
+            task.add_done_callback(bg_tasks.discard)
+        return {"accepted": True, "text": cleaned}
+
+    async def _handle_set_mode(mode_name: str) -> dict[str, Any]:
+        choice = mode_name.lower().strip()
+        if choice not in ("typing", "voice"):
+            raise HTTPException(status_code=400, detail="Mode must be 'typing' or 'voice'.")
+        if agent_session is not None:
+            agent_session.set_mode(choice)
+            mic_on = agent_session.mic_active
+        else:
+            mic_on = choice == "voice"
+        await bus.emit(
+            EventType.MODE_CHANGE,
+            source="server",
+            mode=choice,
+            mic_active=mic_on,
+        )
+        return {"mode": choice, "mic_active": mic_on}
+
+    @app.get("/", response_model=None)
+    async def serve_index() -> FileResponse | JSONResponse:
+        index_file = ui_dir / "index.html"
+        if index_file.is_file():
+            return FileResponse(str(index_file), media_type="text/html")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "UI static files not built yet.",
+                "hint": "Run `make ui` to build ui/ into src/loupe/server/static/.",
+            },
+        )
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
@@ -110,7 +193,9 @@ def create_app(
             "ok": True,
             "version": __version__,
             "host": SERVER_HOST,
-            "state": session.state.value if session is not None else "idle",
+            "mode": _current_mode(),
+            "mic_active": _mic_active(),
+            "state": _current_state(),
             "workspace": str(registry.workspace.root) if registry is not None else None,
         }
 
@@ -187,6 +272,14 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"workspace": str(resolved)}
 
+    @app.post("/message")
+    async def post_message(req: MessageRequest) -> dict[str, Any]:
+        return await _handle_message(req.text)
+
+    @app.post("/mode")
+    async def post_mode(req: ModeRequest) -> dict[str, Any]:
+        return await _handle_set_mode(req.mode)
+
     @app.post("/confirm")
     async def confirm(req: ConfirmRequest) -> dict[str, Any]:
         if registry is None:
@@ -207,16 +300,21 @@ def create_app(
     async def websocket_endpoint(ws: WebSocket) -> None:
         hello = {
             "version": __version__,
-            "state": session.state.value if session is not None else "idle",
+            "mode": _current_mode(),
+            "mic_active": _mic_active(),
+            "state": _current_state(),
             "workspace": str(registry.workspace.root) if registry is not None else None,
         }
         await hub.connect(ws, hello=hello)
         try:
             while True:
-                # Keep socket open and allow clients to send lightweight ping/cancel frames.
                 data = await ws.receive_json()
                 action = str(data.get("action", "")).lower()
-                if action == "cancel" and session is not None:
+                if action == "message":
+                    await _handle_message(str(data.get("text", "")))
+                elif action == "set_mode":
+                    await _handle_set_mode(str(data.get("mode", "typing")))
+                elif action == "cancel" and session is not None:
                     await session.cancel(reason="ws")
                 elif action == "confirm" and registry is not None:
                     approved = bool(data.get("approved", True))

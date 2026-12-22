@@ -1,4 +1,5 @@
 import { FileSpreadsheet, FileText, Film, Presentation } from "lucide-react";
+import { API_BASE } from "../hooks/useLoupeSocket";
 import type { DrawerTab } from "../types";
 
 interface BottomDrawerProps {
@@ -113,7 +114,11 @@ export function BottomDrawer({ tabs, activeId, onSelect }: BottomDrawerProps) {
             <video
               controls
               className="h-full max-h-36 rounded-lg border border-white/10 bg-black"
-              src={activeTab.path ? `http://127.0.0.1:7420/raw?path=${encodeURIComponent(activeTab.path)}` : undefined}
+              src={
+                activeTab.path
+                  ? `${API_BASE}/raw?path=${encodeURIComponent(activeTab.path)}`
+                  : undefined
+              }
             />
             <div>
               <div className="text-xs uppercase tracking-wider text-amber-400">Video Clip</div>

@@ -34,7 +34,7 @@ from loupe.errors import friendly_error_message
 from loupe.events import Event, EventBus, EventType
 from loupe.memory import MemoryStore, load_project_notes
 from loupe.mouth import Speaker, create_tts_backend
-from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST
+from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST, create_app, serve_app
 from loupe.session_modes import AgentSession, InputMode
 from loupe.tools import (
     ConfirmationGate,
@@ -443,9 +443,6 @@ async def _repl_loop(
     console.print(build_banner(settings, mode=state.mode, interface=state.interface))
     state.git_enabled = check_startup_folder(cwd, console)
 
-    if web:
-        handle_slash_command("/web", state, console)
-
     event_bus = EventBus()
     gate = ConfirmationGate(bus=event_bus, timeout_s=15.0)
     registry = ToolRegistry(workspace=WorkspaceGuard(cwd), gate=gate)
@@ -492,6 +489,29 @@ async def _repl_loop(
     if mode == "voice":
         agent_session.start_voice()
 
+    stop_server = asyncio.Event()
+    server_task: asyncio.Task[None] | None = None
+
+    def _ensure_server_running() -> None:
+        nonlocal server_task
+        if server_task is not None and not server_task.done():
+            return
+        api_app = create_app(
+            bus=event_bus,
+            agent_session=agent_session,
+            registry=registry,
+            memory=memory,
+        )
+        server_task = asyncio.create_task(
+            serve_app(api_app, port=state.port, stop_event=stop_server)
+        )
+
+    async def _on_transcript_mirror(event: Event) -> None:
+        if event.source == "browser":
+            text = str(event.payload.get("text", "")).strip()
+            if text:
+                console.print(f"[cyan]browser>[/cyan] {text}")
+
     async def _on_tool_call(event: Event) -> None:
         name = str(event.payload.get("tool", "tool"))
         args = event.payload.get("arguments") or {}
@@ -504,8 +524,14 @@ async def _repl_loop(
         elif isinstance(preview, str) and preview.strip():
             console.print(Text(preview, style="dim"))
 
+    event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript_mirror)
     event_bus.subscribe(EventType.TOOL_CALL, _on_tool_call)
     event_bus.subscribe(EventType.CONFIRM_REQUEST, _on_confirm)
+
+    if web:
+        _ensure_server_running()
+        await asyncio.sleep(0.1)
+        handle_slash_command("/web", state, console, agent_session=agent_session)
 
     DEFAULT_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     prompt_session: PromptSession[str] = PromptSession(
@@ -533,6 +559,9 @@ async def _repl_loop(
                 continue
 
             if text.startswith("/"):
+                if text.split(maxsplit=1)[0].lower() == "/web":
+                    _ensure_server_running()
+                    await asyncio.sleep(0.1)
                 if handle_slash_command(
                     text,
                     state,
@@ -567,6 +596,9 @@ async def _repl_loop(
             state.history = list(agent_session.history)
             await _stream_markdown(console, reply.show or reply.say)
     finally:
+        stop_server.set()
+        if server_task is not None:
+            await server_task
         agent_session.close()
 
 

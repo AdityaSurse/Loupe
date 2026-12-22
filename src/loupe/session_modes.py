@@ -130,7 +130,20 @@ class AgentSession:
             self.stop_voice()
             self.mode = InputMode.TYPING
             self.voice_state = "idle"
+        self._emit_mode_change()
         return self.mode
+
+    def _emit_mode_change(self) -> None:
+        if self._main_loop is not None and self._main_loop.is_running():
+            asyncio.run_coroutine_threadsafe(
+                self.bus.emit(
+                    EventType.MODE_CHANGE,
+                    source="session_modes",
+                    mode=self.mode.value,
+                    mic_active=self.mic_active,
+                ),
+                self._main_loop,
+            )
 
     def start_voice(self) -> bool:
         """Start the background voice loop thread if not already running."""
@@ -204,6 +217,14 @@ class AgentSession:
             self.history.append(("user", shown))
             if self.memory is not None and self.session_id is not None:
                 self.memory.add_message(self.session_id, "user", shown)
+            if source in ("keyboard", "terminal") and shown:
+                await self.bus.emit(
+                    EventType.TRANSCRIPT,
+                    source=source,
+                    text=shown,
+                    language="en",
+                    duration=0.0,
+                )
 
             try:
                 reply = await self.agent.run(text)
