@@ -3,6 +3,20 @@
 All notable changes to **Loupe** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-22 (Phases 24–31)
+### Added
+- **Obsidian Web UI Redesign** served directly from `src/loupe/server/static/` (`make ui`):
+  - Design system tokens (`#07070A` / `#0E0E13` / `#15151C` / `#23232E` / `#34344A`, magenta `#E11D74` accent, `Space Grotesk` / `Inter` / `JetBrains Mono`, sharp `1px` borders, `6px`/`10px`/`16px` radii).
+  - Full-screen WebGL `SilkBackground` fragment shader (30 fps cap, half-res, hidden-tab pause, static CSS fallback for no WebGL or `prefers-reduced-motion`).
+  - Responsive 3-column grid shell (`56px` top bar, `280px` left sidebar, centre column, `360px` right panel, `⌘B`/`⌘J` toggles, `<=1100px` compact tabs, `<=760px` single-column layout).
+  - Custom 2D-canvas 3D contour `VoiceOrb` (~24 latitude rings, depth-faded strokes, 7 WebSocket-driven states including `waiting_confirm` and `disconnected`, `300ms` eased transitions, click-to-toggle voice mode, DPR-aware, `?debug=orb` preview bar).
+  - Rebuilt `Composer` (1–8 line auto-grow textarea, rotating placeholders, `@file` chips, live muted italic voice partials, `/` and `@` popups with keyboard navigation, model dropdown, pulsing server-mic button, send/stop toggle).
+  - Rebuilt `Transcript` and `Message` (compact orb shift on messages, 4 empty-state suggestion chips, dependency-free Markdown with tables and copyable code blocks, streaming magenta block caret, collapsible tool summaries, hover Copy/Retry/Read aloud, error state, `"↓ New messages"` pill).
+  - Rebuilt `ToolTimeline` (node-and-line vertical layout, category icons, expandable monospace args/output, Running/Done/Error/Waiting/Retried badges, slide-in animation) and `DiffViewer` (Unified/Split, word-level highlights, collapsible unchanged lines, per-hunk Accept/Reject/Undo, `j`/`k`/`a`/`r` shortcuts).
+  - Rebuilt `FileTree` (`30px` rows, indent guides, extension icons, git badges, touched dots, full keyboard navigation), `CommandPalette` (`⌘K`, grouped fuzzy search with underlined matches, `150ms` transitions), and `ConfirmDialog` (`460px` card, timeout countdown bar, `Enter`/`Esc`, voice-confirm check animation).
+  - Accessible `:focus-visible` magenta rings, `prefers-reduced-motion` support across shader/orb/animations, and loading/empty/error states for transcript, timeline, file tree, and diff viewer.
+- Frontend component tests (`Vitest` + Testing Library) for `Composer`, `ConfirmDialog`, and `DiffViewer`, plus a server test verifying `GET /` serves the redesigned UI bundle.
+
 ## [1.1.0] - 2026-12-22 (Phases 18–23)
 ### Added
 - Global `loupe` command (`loupe = "loupe.cli:main"`) with `--voice`, `--type`, `--web`, `--cwd PATH`, and `--version` flags while preserving `doctor`, `setup`, `hear`, `listen-test`, `run`, and `version` subcommands.

@@ -7,7 +7,7 @@
 *Successor to **Lathe** — now with a global `loupe` REPL, `/type` and `/voice` modes in one session, and a local browser UI at `http://127.0.0.1:7420`.*
 
 <p>
-  <img src="https://img.shields.io/badge/Version-1.1.0-7C3AED?style=for-the-badge" alt="Version 1.1.0" />
+  <img src="https://img.shields.io/badge/Version-1.2.0-E11D74?style=for-the-badge" alt="Version 1.2.0" />
   <img src="https://img.shields.io/badge/Python-3.11-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.11" />
   <img src="https://img.shields.io/badge/License-MIT-10B981?style=for-the-badge" alt="MIT License" />
   <img src="https://img.shields.io/badge/Platform-macOS-111827?style=for-the-badge&logo=apple&logoColor=white" alt="macOS" />
@@ -426,6 +426,16 @@ flowchart LR
 
 The `v1.2` browser interface is served directly by Loupe on **`http://127.0.0.1:7420`** and stays synchronized with the terminal REPL over `/ws`.
 
+### Screenshots (v1.2 Redesign)
+
+| Desktop (`1440px`) | Compact / Mobile (`760px`) |
+| :---: | :---: |
+| *`docs/assets/ui-desktop-1440.png` placeholder — 3-column workbench, 3D contour orb, tool timeline & diff drawer* | *`docs/assets/ui-mobile-760.png` placeholder — single-column centre layout with orb, transcript & composer* |
+
+| Diff Viewer & Confirm Dialog | Command Palette (`⌘K`) |
+| :---: | :---: |
+| *`docs/assets/ui-diff-confirm.png` placeholder — Unified/Split hunks, word highlights & voice-confirm countdown* | *`docs/assets/ui-palette.png` placeholder — fuzzy search across Modes, Session, Files & Recent prompts* |
+
 ### Screen Layout
 
 ```mermaid
@@ -754,6 +764,7 @@ loupe/
 | 16 | `v0.9.1` | Coverage (80%+), 20 voice evals, failure handling, CI & latency tracker | Done |
 | 17 | `v1.0.0` | `loupe setup`, PyPI extras, `CHANGELOG.md`, release CI & `v1.0.0` | Done |
 | 18 | `v1.1.0` | Global `loupe` REPL (banner, models, `/type` & `/voice`) + browser UI at `127.0.0.1:7420` | Done |
+| 19 | `v1.2.0` | Redesigned obsidian Web UI (silk shader, 3D contour orb, Composer, Transcript, Timeline, DiffViewer, FileTree, `⌘K` palette & ConfirmDialog) | Done |
 
 ---
 
