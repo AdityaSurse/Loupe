@@ -1,14 +1,12 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import {
   Command,
-  Mic,
-  MicOff,
   PanelLeft,
   PanelRight,
-  Send,
   WifiOff,
 } from "lucide-react";
 import { BottomDrawer } from "./components/BottomDrawer";
+import { Composer } from "./components/Composer";
 import { ConfirmCard } from "./components/ConfirmCard";
 import { FileTree } from "./components/FileTree";
 import { SilkBackground } from "./components/SilkBackground";
@@ -19,7 +17,6 @@ import { useLoupeSocket } from "./hooks/useLoupeSocket";
 
 export function App() {
   const loupe = useLoupeSocket();
-  const [draft, setDraft] = useState("");
   const [leftOpen, setLeftOpen] = useState(true);
   const [rightOpen, setRightOpen] = useState(true);
   const [compactTab, setCompactTab] = useState<"chat" | "tools">("chat");
@@ -52,14 +49,6 @@ export function App() {
       setDrawerOpen(true);
     }
   }, [loupe.activeDrawerId]);
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const cleaned = draft.trim();
-    if (!cleaned) return;
-    loupe.sendMessage(cleaned);
-    setDraft("");
-  };
 
   const isVoice = loupe.mode === "voice";
   const workbenchStyle = {
@@ -239,53 +228,21 @@ export function App() {
                 />
                 <TranscriptStream lines={loupe.transcripts} partial={loupe.partialTranscript} />
 
-                {/* Pinned composer (16px radius, solid surface, sharp 1px border) */}
-                <form
-                  onSubmit={handleSubmit}
-                  className="mx-auto flex w-full max-w-3xl shrink-0 items-center gap-2 px-6 pt-2 pb-5"
-                >
-                  <div className="flex h-12 flex-1 items-center gap-2 rounded-[16px] border border-[#23232E] bg-[#0E0E13] px-2 transition-colors focus-within:border-[#34344A]">
-                    <button
-                      type="button"
-                      onClick={loupe.toggleMic}
-                      aria-label={isVoice ? "Turn server mic off" : "Turn server mic on"}
-                      title={
-                        isVoice
-                          ? "Stop Python server mic (switch to Typing)"
-                          : "Start Python server mic (switch to Voice)"
-                      }
-                      className={[
-                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border transition-colors",
-                        isVoice
-                          ? "border-[#E11D74] bg-[rgba(225,29,116,0.14)] text-[#E11D74] hover:bg-[#E11D74] hover:text-[#F5F5F7]"
-                          : "border-[#23232E] bg-[#15151C] text-[#8B8B9A] hover:border-[#34344A] hover:text-[#F5F5F7]",
-                      ].join(" ")}
-                    >
-                      {isVoice ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
-                    </button>
-
-                    <input
-                      type="text"
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      placeholder={
-                        isVoice
-                          ? "Voice active — or type to the same session…"
-                          : "Message Loupe…"
-                      }
-                      className="h-full flex-1 bg-transparent text-sm text-[#F5F5F7] placeholder-[#5A5A68] outline-none"
-                    />
-
-                    <button
-                      type="submit"
-                      disabled={!draft.trim()}
-                      className="flex h-8 items-center gap-1.5 rounded-[6px] bg-[#E11D74] px-3 text-xs font-semibold text-[#F5F5F7] transition-colors hover:bg-[#FF2E8A] disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>Send</span>
-                    </button>
-                  </div>
-                </form>
+                <Composer
+                  mode={loupe.mode}
+                  orbState={loupe.orbState}
+                  partialTranscript={loupe.partialTranscript}
+                  modelName={loupe.modelName}
+                  availableModels={loupe.availableModels}
+                  rootEntries={loupe.rootEntries}
+                  loadDirectory={loupe.loadDirectory}
+                  onSend={loupe.sendMessage}
+                  onCancel={loupe.sendCancel}
+                  onToggleMic={loupe.toggleMic}
+                  onSetMode={loupe.setMode}
+                  onSelectModel={loupe.setModel}
+                  onClear={loupe.clearTranscripts}
+                />
 
                 {/* Bottom drawer slides up over the centre column */}
                 {drawerOpen && (

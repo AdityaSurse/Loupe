@@ -62,6 +62,7 @@ export interface LoupeState {
   ttsLevel: number;
   activeTool: string | null;
   modelName: string;
+  availableModels: string[];
   workspace: string | null;
   transcripts: TranscriptLine[];
   partialTranscript: string;
@@ -72,6 +73,9 @@ export interface LoupeState {
   activeDrawerId: string | null;
   setActiveDrawerId: (id: string | null) => void;
   sendMessage: (text: string) => void;
+  sendCancel: () => void;
+  setModel: (model: string) => void;
+  clearTranscripts: () => void;
   setMode: (nextMode: InputMode) => void;
   toggleMic: () => void;
   sendConfirm: (approved: boolean) => void;
@@ -90,6 +94,12 @@ export function useLoupeSocket(): LoupeState {
   const [micLevel, setMicLevel] = useState(0);
   const [ttsLevel, setTtsLevel] = useState(0);
   const [modelName, setModelName] = useState("ollama:qwen2.5:7b");
+  const [availableModels, setAvailableModels] = useState<string[]>([
+    "qwen2.5:7b",
+    "qwen2.5-coder:7b",
+    "qwen2.5vl:7b",
+    "llama3.2:3b",
+  ]);
   const [workspace, setWorkspace] = useState<string | null>(null);
   const [transcripts, setTranscripts] = useState<TranscriptLine[]>([]);
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -180,6 +190,37 @@ export function useLoupeSocket(): LoupeState {
     });
   }, []);
 
+  const sendCancel = useCallback(() => {
+    setConfirmPrompt(null);
+    setPartialTranscript("");
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ action: "cancel" }));
+      return;
+    }
+    void fetch(`${API_BASE}/cancel`, { method: "POST" });
+  }, []);
+
+  const setModel = useCallback((model: string) => {
+    const cleaned = model.trim();
+    if (!cleaned) return;
+    setModelName((prev) => {
+      const provider = prev.includes(":") ? prev.split(":")[0] : "ollama";
+      return cleaned.includes(":") ? cleaned : `${provider}:${cleaned}`;
+    });
+    const bare = cleaned.includes(":") ? cleaned.split(":").slice(1).join(":") : cleaned;
+    setAvailableModels((prev) => (prev.includes(bare) ? prev : [bare, ...prev]));
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ action: "set_model", model: cleaned }));
+    }
+  }, []);
+
+  const clearTranscripts = useCallback(() => {
+    setTranscripts([]);
+    setPartialTranscript("");
+  }, []);
+
   const setMode = useCallback((nextMode: InputMode) => {
     const ws = socketRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -223,7 +264,19 @@ export function useLoupeSocket(): LoupeState {
           const m = asInputMode(payload.mode);
           if (m) setModeState(m);
           if (typeof payload.mic_active === "boolean") setMicActive(payload.mic_active);
-          if (typeof payload.model === "string" && payload.model) setModelName(payload.model);
+          if (typeof payload.model === "string" && payload.model) {
+            setModelName(payload.model);
+            const bare = payload.model.includes(":")
+              ? payload.model.split(":").slice(1).join(":")
+              : payload.model;
+            setAvailableModels((prev) => (prev.includes(bare) ? prev : [bare, ...prev]));
+          }
+          if (Array.isArray(payload.models)) {
+            const list = payload.models
+              .map((m) => String(m).trim())
+              .filter(Boolean);
+            if (list.length > 0) setAvailableModels(list);
+          }
           if (typeof payload.workspace === "string") setWorkspace(payload.workspace);
           void refreshTree();
           break;
@@ -269,6 +322,9 @@ export function useLoupeSocket(): LoupeState {
         case "thinking": {
           if (typeof payload.provider === "string" && typeof payload.model === "string") {
             setModelName(`${payload.provider}:${payload.model}`);
+            setAvailableModels((prev) =>
+              prev.includes(String(payload.model)) ? prev : [String(payload.model), ...prev],
+            );
           }
           break;
         }
@@ -485,6 +541,7 @@ export function useLoupeSocket(): LoupeState {
     ttsLevel,
     activeTool,
     modelName,
+    availableModels,
     workspace,
     transcripts,
     partialTranscript,
@@ -495,6 +552,9 @@ export function useLoupeSocket(): LoupeState {
     activeDrawerId,
     setActiveDrawerId,
     sendMessage,
+    sendCancel,
+    setModel,
+    clearTranscripts,
     setMode,
     toggleMic,
     sendConfirm,

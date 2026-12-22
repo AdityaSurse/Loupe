@@ -152,7 +152,7 @@ body,
   background: var(--border-strong);
 }
 
-/* Crisp caret animation */
+/* Crisp caret & mic pulse animations */
 @keyframes caret-blink {
   0%, 49% {
     opacity: 1;
@@ -162,6 +162,28 @@ body,
   }
 }
 
+@keyframes mic-ring-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
 .caret-blink {
   animation: caret-blink 0.9s steps(1, end) infinite;
+}
+
+.mic-pulse-ring {
+  animation: mic-ring-pulse 1.5s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-pulse-ring {
+    animation: none;
+    opacity: 0.4;
+  }
 }
