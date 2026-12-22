@@ -70,9 +70,69 @@ from loupe.tools.office import (
 
 app = typer.Typer(
     name="loupe",
-    help="Loupe — a voice-first, keyboard-optional AI agent.",
-    no_args_is_help=True,
+    help="Loupe — a voice-first, dual-mode AI agent (typing + voice).",
+    no_args_is_help=False,
 )
+
+
+def _launch_interactive(
+    *,
+    mode: str,
+    web: bool,
+    cwd: Path,
+) -> None:
+    """Entry hook for the interactive ``loupe>`` REPL (implemented in Phase 20)."""
+    console.print(
+        f"[bold violet]Loupe v{__version__}[/bold violet] — "
+        f"mode=[bold]{mode}[/bold], cwd=[cyan]{cwd}[/cyan], web={web}"
+    )
+    console.print(
+        "[dim]Interactive REPL launches here (Phase 20). "
+        "Run [bold]loupe run[/bold] for the active voice loop or "
+        "[bold]loupe --help[/bold] for all commands.[/dim]"
+    )
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        console.print(f"loupe-agent {__version__}")
+        raise typer.Exit()
+
+
+@app.callback(invoke_without_command=True)
+def root(
+    ctx: typer.Context,
+    voice: bool = typer.Option(False, "--voice", help="Start interactive session in voice mode."),
+    typing: bool = typer.Option(False, "--type", help="Start interactive session in typing mode."),
+    web: bool = typer.Option(
+        False,
+        "--web",
+        help="Start and open the local browser UI at http://127.0.0.1:7420.",
+    ),
+    cwd: str | None = typer.Option(
+        None,
+        "--cwd",
+        metavar="PATH",
+        help="Working directory / workspace root for the session.",
+    ),
+    show_version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_version_callback,
+        is_eager=True,
+        help="Print the Loupe version and exit.",
+    ),
+) -> None:
+    """Open the interactive Loupe session when invoked with no subcommand."""
+    _ = show_version
+    if ctx.invoked_subcommand is not None:
+        return
+    if voice and typing:
+        console.print("[bold red]Choose either --voice or --type, not both.[/bold red]")
+        raise typer.Exit(code=2)
+    mode = "voice" if voice else "typing"
+    target_dir = Path(cwd).expanduser().resolve() if cwd else Path.cwd()
+    _launch_interactive(mode=mode, web=web, cwd=target_dir)
 
 
 class CheckStatus(StrEnum):
