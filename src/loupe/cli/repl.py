@@ -33,7 +33,9 @@ from loupe.config import Settings, load_settings
 from loupe.errors import friendly_error_message
 from loupe.events import Event, EventBus, EventType
 from loupe.memory import MemoryStore, load_project_notes
+from loupe.mouth import Speaker, create_tts_backend
 from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST
+from loupe.session_modes import AgentSession, InputMode
 from loupe.tools import (
     ConfirmationGate,
     ToolRegistry,
@@ -60,8 +62,9 @@ _AT_FILE_RE = re.compile(r"(?:^|\s)@([^\s]+)")
 
 SLASH_COMMANDS: dict[str, str] = {
     "/help": "Show all slash commands and shortcuts.",
-    "/type": "Switch input mode to typing.",
+    "/type": "Switch input mode to typing (turns mic off).",
     "/voice": "Switch input mode to voice (wake word + speech).",
+    "/speak": "Toggle spoken replies in typing mode (/speak on | off).",
     "/web": "Open the local browser UI at http://127.0.0.1:7420.",
     "/models": "List configured Brain, Planner, Vision, Speech, and Voice models.",
     "/mode": "Show or toggle the active input mode (/mode typing | voice).",
@@ -292,6 +295,7 @@ def handle_slash_command(
     console: Console,
     *,
     registry: ToolRegistry | None = None,
+    agent_session: AgentSession | None = None,
     open_browser: Callable[[str], Any] = webbrowser.open,
 ) -> bool:
     """Execute one slash command; return ``True`` when the REPL should exit."""
@@ -310,22 +314,45 @@ def handle_slash_command(
 
     if cmd == "/type":
         state.mode = "typing"
-        console.print("[cyan]Switched input mode to [bold]typing[/bold].[/cyan]")
+        if agent_session is not None:
+            agent_session.set_mode(InputMode.TYPING)
+        console.print("[cyan]Switched input mode to [bold]typing[/bold] (mic off).[/cyan]")
         return False
 
     if cmd == "/voice":
         state.mode = "voice"
+        if agent_session is not None:
+            agent_session.set_mode(InputMode.VOICE)
         console.print(
             "[magenta]Switched input mode to [bold]voice[/bold] "
             "(wake word + speech active).[/magenta]"
         )
         return False
 
+    if cmd == "/speak":
+        choice = arg.lower()
+        if choice == "on":
+            if agent_session is not None:
+                agent_session.set_speak_replies(True)
+            console.print("[green]Spoken replies turned [bold]on[/bold] for typing mode.[/green]")
+        elif choice == "off":
+            if agent_session is not None:
+                agent_session.set_speak_replies(False)
+            console.print("[cyan]Spoken replies turned [bold]off[/bold] for typing mode.[/cyan]")
+        else:
+            status = "on" if (agent_session is not None and agent_session.should_speak) else "off"
+            console.print(f"Spoken replies: [bold]{status}[/bold] (use /speak on | off)")
+        return False
+
     if cmd == "/mode":
         if arg.lower() in ("typing", "type"):
             state.mode = "typing"
+            if agent_session is not None:
+                agent_session.set_mode(InputMode.TYPING)
         elif arg.lower() in ("voice", "mic"):
             state.mode = "voice"
+            if agent_session is not None:
+                agent_session.set_mode(InputMode.VOICE)
         elif arg:
             console.print(f"[red]Unknown mode '{arg}'. Use 'typing' or 'voice'.[/red]")
             return False
@@ -440,15 +467,38 @@ async def _repl_loop(
         bus=event_bus,
     )
 
+    speaker = Speaker(backend=create_tts_backend(voice=settings.voice), bus=event_bus)
+
+    def _keyboard_confirm(summary: str) -> bool:
+        console.print(f"[bold yellow]{summary}[/bold yellow]")
+        try:
+            ans = input("Proceed? [y/N] ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return False
+        return ans in ("y", "yes")
+
+    agent_session = AgentSession(
+        agent=agent,
+        registry=registry,
+        bus=event_bus,
+        memory=memory,
+        session_id=session_id,
+        speaker=speaker,
+        mode=InputMode(mode),
+        on_voice_transcript=lambda line: console.print(f"[bold white]{line}[/bold white]"),
+        on_keyboard_confirm=_keyboard_confirm,
+    )
+    agent_session.bind_loop(asyncio.get_running_loop())
+    if mode == "voice":
+        agent_session.start_voice()
+
     async def _on_tool_call(event: Event) -> None:
         name = str(event.payload.get("tool", "tool"))
         args = event.payload.get("arguments") or {}
         console.print(format_tool_step(name, args if isinstance(args, dict) else {}))
 
     async def _on_confirm(event: Event) -> None:
-        summary = str(event.payload.get("summary", "Confirm action?"))
         preview = event.payload.get("preview")
-        console.print(f"[bold yellow]{summary}[/bold yellow]")
         if isinstance(preview, str) and ("@@" in preview or preview.startswith(("---", "+++"))):
             console.print(render_diff(preview))
         elif isinstance(preview, str) and preview.strip():
@@ -462,6 +512,7 @@ async def _repl_loop(
         history=FileHistory(str(DEFAULT_HISTORY_PATH)),
         completer=AtFileCompleter(cwd),
         key_bindings=build_key_bindings(),
+        bottom_toolbar=lambda: f" {agent_session.toolbar_text()} ",
     )
 
     try:
@@ -482,7 +533,13 @@ async def _repl_loop(
                 continue
 
             if text.startswith("/"):
-                if handle_slash_command(text, state, console, registry=registry):
+                if handle_slash_command(
+                    text,
+                    state,
+                    console,
+                    registry=registry,
+                    agent_session=agent_session,
+                ):
                     break
                 continue
 
@@ -490,10 +547,9 @@ async def _repl_loop(
             if attached:
                 console.print(Text(f"attached: {', '.join(attached)}", style="dim"))
 
-            state.history.append(("user", text))
-            memory.add_message(session_id, "user", text)
-
-            task = asyncio.create_task(agent.run(prompt))
+            task = asyncio.create_task(
+                agent_session.handle_input(prompt, source="keyboard", display_text=text)
+            )
             try:
                 with console.status("[blue]thinking…[/blue]", spinner="dots"):
                     reply = await task
@@ -508,11 +564,10 @@ async def _repl_loop(
                 console.print(f"[bold red]{msg}[/bold red]")
                 continue
 
-            state.history.append(("loupe", reply.show or reply.say))
-            memory.add_message(session_id, "assistant", reply.show or reply.say)
+            state.history = list(agent_session.history)
             await _stream_markdown(console, reply.show or reply.say)
     finally:
-        memory.close()
+        agent_session.close()
 
 
 def run_repl(
