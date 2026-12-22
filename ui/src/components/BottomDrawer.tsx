@@ -1,34 +1,15 @@
 import { FileSpreadsheet, FileText, Film, Presentation, X } from "lucide-react";
 import { API_BASE } from "../hooks/useLoupeSocket";
 import type { DrawerTab } from "../types";
+import { DiffViewer } from "./DiffViewer";
 
 interface BottomDrawerProps {
   tabs: DrawerTab[];
   activeId: string | null;
   onSelect: (id: string) => void;
   onClose?: () => void;
-}
-
-function renderDiff(diff: string) {
-  return diff.split("\n").map((line, idx) => {
-    let cls = "text-[#8B8B9A]";
-    let bg = "";
-    if (line.startsWith("+") && !line.startsWith("+++")) {
-      cls = "text-[#22C55E]";
-      bg = "bg-[#22C55E]/10";
-    } else if (line.startsWith("-") && !line.startsWith("---")) {
-      cls = "text-[#EF4444]";
-      bg = "bg-[#EF4444]/10";
-    } else if (line.startsWith("@@")) {
-      cls = "text-[#6366F1]";
-      bg = "bg-[#6366F1]/10";
-    }
-    return (
-      <div key={idx} className={`whitespace-pre px-3 py-0.5 font-mono text-xs ${cls} ${bg}`}>
-        {line || " "}
-      </div>
-    );
-  });
+  onAcceptAll?: () => void;
+  onRejectAll?: () => void;
 }
 
 function OfficePreview({ tab }: { tab: DrawerTab }) {
@@ -63,12 +44,25 @@ function OfficePreview({ tab }: { tab: DrawerTab }) {
   );
 }
 
-export function BottomDrawer({ tabs, activeId, onSelect, onClose }: BottomDrawerProps) {
+export function BottomDrawer({
+  tabs,
+  activeId,
+  onSelect,
+  onClose,
+  onAcceptAll,
+  onRejectAll,
+}: BottomDrawerProps) {
   if (tabs.length === 0) return null;
   const activeTab = tabs.find((t) => t.id === activeId) ?? tabs[0];
+  const isDiff = activeTab.kind === "diff" && Boolean(activeTab.diff);
 
   return (
-    <div className="absolute right-0 bottom-0 left-0 z-20 flex h-56 flex-col border-t border-[#34344A] bg-[#0E0E13]">
+    <div
+      className={[
+        "absolute right-0 bottom-0 left-0 z-20 flex flex-col border-t border-[#34344A] bg-[#0E0E13]",
+        isDiff ? "h-80" : "h-56",
+      ].join(" ")}
+    >
       <div className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-[#23232E] px-2">
         {tabs.map((tab) => {
           const isActive = activeTab.id === tab.id;
@@ -101,9 +95,14 @@ export function BottomDrawer({ tabs, activeId, onSelect, onClose }: BottomDrawer
         )}
       </div>
 
-      <div className="flex-1 overflow-auto bg-[#07070A]">
-        {activeTab.kind === "diff" && activeTab.diff && (
-          <div className="py-2">{renderDiff(activeTab.diff)}</div>
+      <div className="min-h-0 flex-1 overflow-auto bg-[#07070A]">
+        {isDiff && activeTab.diff && (
+          <DiffViewer
+            diff={activeTab.diff}
+            filePath={activeTab.path}
+            onAcceptAll={onAcceptAll}
+            onRejectAll={onRejectAll}
+          />
         )}
 
         {activeTab.kind === "file" && (

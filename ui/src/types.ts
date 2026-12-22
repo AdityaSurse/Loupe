@@ -46,14 +46,20 @@ export interface TaskStep {
   startedAt: number;
   durationMs?: number;
   summary: string;
+  args?: Record<string, unknown>;
   result?: string;
+  retried?: boolean;
 }
+
+export type GitChangeCode = "M" | "A" | "D";
 
 export interface ConfirmPrompt {
   tool: string;
   risk: string;
   summary: string;
   preview?: string;
+  targets?: string[];
+  timeoutS?: number;
 }
 
 export interface DrawerTab {

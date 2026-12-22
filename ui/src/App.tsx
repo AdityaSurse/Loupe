@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
   Command,
   PanelLeft,
@@ -6,11 +6,12 @@ import {
   WifiOff,
 } from "lucide-react";
 import { BottomDrawer } from "./components/BottomDrawer";
+import { CommandPalette } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
-import { ConfirmCard } from "./components/ConfirmCard";
+import { ConfirmDialog } from "./components/ConfirmDialog";
 import { FileTree } from "./components/FileTree";
 import { SilkBackground } from "./components/SilkBackground";
-import { TaskPanel } from "./components/TaskPanel";
+import { ToolTimeline } from "./components/ToolTimeline";
 import { Transcript } from "./components/Transcript";
 import { VoiceOrb } from "./components/VoiceOrb";
 import { useLoupeSocket } from "./hooks/useLoupeSocket";
@@ -51,6 +52,18 @@ export function App() {
   }, [loupe.activeDrawerId]);
 
   const isVoice = loupe.mode === "voice";
+  const recentPrompts = useMemo(() => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (let i = loupe.transcripts.length - 1; i >= 0 && out.length < 6; i--) {
+      const m = loupe.transcripts[i];
+      if (m.speaker === "user" && !seen.has(m.text)) {
+        seen.add(m.text);
+        out.push(m.text);
+      }
+    }
+    return out;
+  }, [loupe.transcripts]);
   const workbenchStyle = {
     "--left-w": leftOpen ? "280px" : "0px",
     "--right-w": rightOpen ? "360px" : "0px",
@@ -177,8 +190,9 @@ export function App() {
                 workspace={loupe.workspace}
                 rootEntries={loupe.rootEntries}
                 touchedFiles={loupe.touchedFiles}
+                gitStatus={loupe.gitStatus}
                 loadDirectory={loupe.loadDirectory}
-                onSelectFile={(entry) => void loupe.openFile(entry)}
+                onSelectFile={(entry, preferDiff) => void loupe.openFile(entry, preferDiff)}
               />
             )}
           </aside>
@@ -215,7 +229,7 @@ export function App() {
 
             {compactTab === "tools" ? (
               <div className="min-h-0 flex-1 overflow-hidden">
-                <TaskPanel tasks={loupe.tasks} />
+                <ToolTimeline tasks={loupe.tasks} />
               </div>
             ) : (
               <>
@@ -259,6 +273,8 @@ export function App() {
                     activeId={loupe.activeDrawerId}
                     onSelect={loupe.setActiveDrawerId}
                     onClose={() => setDrawerOpen(false)}
+                    onAcceptAll={() => loupe.sendConfirm(true)}
+                    onRejectAll={() => loupe.sendConfirm(false)}
                   />
                 )}
               </>
@@ -267,76 +283,32 @@ export function App() {
 
           {/* Right panel: 360px Tool Timeline */}
           <aside className="loupe-right-panel min-h-0 overflow-hidden border-l border-[#23232E]">
-            {rightOpen && <TaskPanel tasks={loupe.tasks} />}
+            {rightOpen && (
+              <ToolTimeline tasks={loupe.tasks} onCollapse={() => setRightOpen(false)} />
+            )}
           </aside>
         </main>
       </div>
 
-      {/* Lightweight ⌘K palette stub (full palette arrives in a later phase) */}
-      {paletteOpen && (
-        <div
-          className="fixed inset-0 z-40 flex items-start justify-center bg-black/70 pt-24"
-          onClick={() => setPaletteOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg rounded-[10px] border border-[#34344A] bg-[#15151C] p-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-[#23232E] pb-2">
-              <span
-                className="text-xs font-bold uppercase tracking-wider text-[#F5F5F7]"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                Quick Actions
-              </span>
-              <span className="font-mono text-[10px] text-[#5A5A68]">Esc / ⌘K</span>
-            </div>
-            <div className="mt-2 space-y-1">
-              <button
-                type="button"
-                onClick={() => {
-                  loupe.setMode(isVoice ? "typing" : "voice");
-                  setPaletteOpen(false);
-                }}
-                className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-left text-xs text-[#F5F5F7] hover:bg-[#0E0E13]"
-              >
-                <span>Switch to {isVoice ? "Typing" : "Voice"} mode</span>
-                <span className="font-mono text-[10px] text-[#8B8B9A]">mode</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLeftOpen((p) => !p);
-                  setPaletteOpen(false);
-                }}
-                className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-left text-xs text-[#F5F5F7] hover:bg-[#0E0E13]"
-              >
-                <span>Toggle file tree</span>
-                <span className="font-mono text-[10px] text-[#8B8B9A]">⌘B</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRightOpen((p) => !p);
-                  setPaletteOpen(false);
-                }}
-                className="flex w-full items-center justify-between rounded-[6px] px-3 py-2 text-left text-xs text-[#F5F5F7] hover:bg-[#0E0E13]"
-              >
-                <span>Toggle tool timeline</span>
-                <span className="font-mono text-[10px] text-[#8B8B9A]">⌘J</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        rootEntries={loupe.rootEntries}
+        loadDirectory={loupe.loadDirectory}
+        recentPrompts={recentPrompts}
+        onSetMode={loupe.setMode}
+        onOpenBrowser={() => window.open("http://127.0.0.1:7420", "_blank", "noopener,noreferrer")}
+        onClear={loupe.clearTranscripts}
+        onSendCommand={loupe.sendMessage}
+        onOpenFile={(entry) => void loupe.openFile(entry)}
+      />
 
-      {loupe.confirmPrompt && (
-        <ConfirmCard
-          prompt={loupe.confirmPrompt}
-          onConfirm={() => loupe.sendConfirm(true)}
-          onCancel={() => loupe.sendConfirm(false)}
-        />
-      )}
+      <ConfirmDialog
+        prompt={loupe.confirmPrompt}
+        voiceConfirmedToken={loupe.voiceConfirmedToken}
+        onConfirm={() => loupe.sendConfirm(true)}
+        onCancel={() => loupe.sendConfirm(false)}
+      />
     </>
   );
 }
