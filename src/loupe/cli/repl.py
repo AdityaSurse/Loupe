@@ -34,7 +34,14 @@ from loupe.errors import friendly_error_message
 from loupe.events import Event, EventBus, EventType
 from loupe.memory import MemoryStore, load_project_notes
 from loupe.mouth import Speaker, create_tts_backend
-from loupe.server import DEFAULT_SERVER_PORT, SERVER_HOST
+from loupe.server import (
+    DEFAULT_SERVER_PORT,
+    SERVER_HOST,
+    UI_MISSING_MESSAGE,
+    BackgroundServer,
+    create_app,
+    has_built_ui,
+)
 from loupe.session_modes import AgentSession, InputMode
 from loupe.tools import (
     ConfirmationGate,
@@ -362,7 +369,9 @@ def handle_slash_command(
     if cmd == "/web":
         url = f"http://{SERVER_HOST}:{state.port}"
         state.interface = "browser"
-        console.print(f"[magenta]Opening Loupe browser UI at {url}[/magenta]")
+        if not has_built_ui():
+            console.print(f"[yellow]{UI_MISSING_MESSAGE}[/yellow]")
+        console.print(f"[bold green]Loupe web UI: {url}[/bold green]")
         with contextlib.suppress(Exception):
             open_browser(url)
         return False
@@ -492,6 +501,38 @@ async def _repl_loop(
     if mode == "voice":
         agent_session.start_voice()
 
+    web_server: BackgroundServer | None = None
+
+    def _start_web_server() -> bool:
+        nonlocal web_server
+        if web_server is not None and web_server.is_running and web_server.port is not None:
+            state.port = web_server.port
+            return True
+        try:
+            api_app = create_app(
+                bus=event_bus,
+                agent_session=agent_session,
+                registry=registry,
+                memory=memory,
+            )
+            srv = BackgroundServer(api_app, preferred_port=state.port)
+            url = srv.start(ready_timeout_s=10.0)
+            web_server = srv
+            state.port = srv.port or state.port
+            if not has_built_ui():
+                console.print(f"[yellow]{UI_MISSING_MESSAGE}[/yellow]")
+            console.print(f"[bold green]Loupe web UI: {url}[/bold green]")
+            return True
+        except Exception as exc:
+            console.print(f"[bold red]Failed to start Loupe web server:\n{exc}[/bold red]")
+            return False
+
+    async def _on_transcript_mirror(event: Event) -> None:
+        if event.source == "browser":
+            text = str(event.payload.get("text", "")).strip()
+            if text:
+                console.print(f"[cyan]browser>[/cyan] {text}")
+
     async def _on_tool_call(event: Event) -> None:
         name = str(event.payload.get("tool", "tool"))
         args = event.payload.get("arguments") or {}
@@ -504,8 +545,15 @@ async def _repl_loop(
         elif isinstance(preview, str) and preview.strip():
             console.print(Text(preview, style="dim"))
 
+    event_bus.subscribe(EventType.TRANSCRIPT, _on_transcript_mirror)
     event_bus.subscribe(EventType.TOOL_CALL, _on_tool_call)
     event_bus.subscribe(EventType.CONFIRM_REQUEST, _on_confirm)
+
+    if web and _start_web_server():
+        url = f"http://{SERVER_HOST}:{state.port}"
+        state.interface = "browser"
+        with contextlib.suppress(Exception):
+            webbrowser.open(url)
 
     DEFAULT_HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
     prompt_session: PromptSession[str] = PromptSession(
@@ -533,6 +581,12 @@ async def _repl_loop(
                 continue
 
             if text.startswith("/"):
+                if text.split(maxsplit=1)[0].lower() == "/web":
+                    if _start_web_server():
+                        state.interface = "browser"
+                        with contextlib.suppress(Exception):
+                            webbrowser.open(f"http://{SERVER_HOST}:{state.port}")
+                    continue
                 if handle_slash_command(
                     text,
                     state,
@@ -567,6 +621,8 @@ async def _repl_loop(
             state.history = list(agent_session.history)
             await _stream_markdown(console, reply.show or reply.say)
     finally:
+        if web_server is not None:
+            web_server.stop()
         agent_session.close()
 
 
