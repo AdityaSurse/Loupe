@@ -25,6 +25,25 @@ class HashingEmbeddingFunction:
     def name() -> str:
         return "loupe-hashing"
 
+    @staticmethod
+    def is_legacy() -> bool:
+        return False
+
+    @staticmethod
+    def default_space() -> str:
+        return "l2"
+
+    @staticmethod
+    def supported_spaces() -> list[str]:
+        return ["l2", "cosine", "ip"]
+
+    def get_config(self) -> dict[str, Any]:
+        return {"dim": self.dim}
+
+    @staticmethod
+    def build_from_config(config: dict[str, Any]) -> HashingEmbeddingFunction:
+        return HashingEmbeddingFunction(dim=int(config.get("dim", 128)))
+
     def _embed_one(self, text: str) -> list[float]:
         vec = [0.0] * self.dim
         for token in _TOKEN_RE.findall(text.lower()):
