@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_all_subpackages_have_init_and_version_is_1_1_0() -> None:
-    assert __version__ == "1.1.0"
+    assert __version__ == "1.2.0"
     for pkg in (
         "ears",
         "mouth",
@@ -40,7 +40,7 @@ def test_root_flags_and_subcommands_coexist(tmp_path: Path) -> None:
 
     ver = runner.invoke(app, ["--version"])
     assert ver.exit_code == 0
-    assert "1.1.0" in ver.stdout
+    assert "1.2.0" in ver.stdout
 
     with patch("loupe.cli.repl.run_repl") as mock_repl:
         default = runner.invoke(app, [])
@@ -85,7 +85,7 @@ def test_build_wheel_install_in_temp_venv_and_run_version(tmp_path: Path) -> Non
         check=False,
     )
     assert build_proc.returncode == 0, build_proc.stderr + build_proc.stdout
-    wheels = list(wheel_dir.glob("loupe_agent-1.1.0-*.whl"))
+    wheels = list(wheel_dir.glob("loupe_agent-1.2.0-*.whl"))
     assert len(wheels) == 1, f"Expected 1 wheel, got {wheels}"
 
     env_dir = tmp_path / "venv"
@@ -131,7 +131,7 @@ def test_build_wheel_install_in_temp_venv_and_run_version(tmp_path: Path) -> Non
         check=False,
     )
     assert ver_proc.returncode == 0, ver_proc.stderr + ver_proc.stdout
-    assert "1.1.0" in ver_proc.stdout
+    assert "1.2.0" in ver_proc.stdout
 
     origin_proc = subprocess.run(
         [str(venv_python), "-c", "import loupe; print(loupe.__file__)"],

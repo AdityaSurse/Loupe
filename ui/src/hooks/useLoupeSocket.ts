@@ -85,6 +85,8 @@ export interface LoupeState {
   sendConfirm: (approved: boolean) => void;
   openFile: (entry: FileEntry, preferDiff?: boolean) => Promise<void>;
   rootEntries: FileEntry[];
+  filesLoading: boolean;
+  filesError: string | null;
   loadDirectory: (path: string) => Promise<FileEntry[]>;
   refreshTree: () => Promise<void>;
 }
@@ -115,6 +117,8 @@ export function useLoupeSocket(): LoupeState {
   const [drawerTabs, setDrawerTabs] = useState<DrawerTab[]>([]);
   const [activeDrawerId, setActiveDrawerId] = useState<string | null>(null);
   const [rootEntries, setRootEntries] = useState<FileEntry[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesError, setFilesError] = useState<string | null>(null);
 
   const retryDelayRef = useRef(800);
   const socketRef = useRef<WebSocket | null>(null);
@@ -135,13 +139,22 @@ export function useLoupeSocket(): LoupeState {
   }, []);
 
   const refreshTree = useCallback(async () => {
+    setFilesLoading(true);
+    setFilesError(null);
     try {
-      const entries = await loadDirectory(".");
-      setRootEntries(entries);
+      const res = await fetch(`${API_BASE}/files?path=.`);
+      if (!res.ok) {
+        setFilesError(`Could not load workspace (${res.status}).`);
+        return;
+      }
+      const data = (await res.json()) as { kind: string; entries?: FileEntry[] };
+      setRootEntries(data.kind === "dir" && data.entries ? data.entries : []);
     } catch {
-      // Server may be starting up; reconnect loop will refresh on connect.
+      setFilesError("Server unreachable — waiting to reconnect.");
+    } finally {
+      setFilesLoading(false);
     }
-  }, [loadDirectory]);
+  }, []);
 
   const upsertTab = useCallback((tab: DrawerTab) => {
     setDrawerTabs((prev) => {
@@ -782,6 +795,8 @@ export function useLoupeSocket(): LoupeState {
     sendConfirm,
     openFile,
     rootEntries,
+    filesLoading,
+    filesError,
     loadDirectory,
     refreshTree,
   };

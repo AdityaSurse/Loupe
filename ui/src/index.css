@@ -133,6 +133,17 @@ body,
   }
 }
 
+/* Accessible magenta keyboard focus ring */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
 /* Sharp dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
@@ -272,8 +283,12 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mic-pulse-ring,
+  .caret-blink,
+  .animate-spin {
+    animation: none !important;
+  }
   .mic-pulse-ring {
-    animation: none;
     opacity: 0.4;
   }
   .step-slide-in,
@@ -282,6 +297,11 @@ body,
   .backdrop-in,
   .backdrop-out,
   .check-pop {
-    animation: none;
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
