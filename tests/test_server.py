@@ -74,6 +74,20 @@ def test_module_level_app_exists_for_uvicorn() -> None:
     assert DEFAULT_SERVER_PORT == 7420
 
 
+def test_root_serves_redesigned_ui_bundle(tmp_path: Path) -> None:
+    app, _bus, _session, _registry, memory, _ws, _other = _build_test_stack(tmp_path)
+    try:
+        client = TestClient(app)
+        resp = client.get("/")
+        assert resp.status_code == 200
+        assert "text/html" in resp.headers["content-type"]
+        assert "<title>loupe</title>" in resp.text
+        assert "Space+Grotesk" in resp.text
+        assert "/assets/index-" in resp.text
+    finally:
+        memory.close()
+
+
 def test_missing_static_ui_serves_fallback_page_instead_of_404(tmp_path: Path) -> None:
     empty_static = tmp_path / "empty_static"
     empty_static.mkdir()

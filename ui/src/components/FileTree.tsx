@@ -26,6 +26,9 @@ export interface FileTreeProps {
   rootEntries: FileEntry[];
   touchedFiles: Set<string>;
   gitStatus?: Record<string, GitChangeCode>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   loadDirectory: (path: string) => Promise<FileEntry[]>;
   onSelectFile: (entry: FileEntry, preferDiff?: boolean) => void;
 }
@@ -101,6 +104,9 @@ export function FileTree({
   rootEntries,
   touchedFiles,
   gitStatus = {},
+  loading = false,
+  error = null,
+  onRetry,
   loadDirectory,
   onSelectFile,
 }: FileTreeProps) {
@@ -233,7 +239,27 @@ export function FileTree({
         onKeyDown={handleKeyDown}
         className="flex-1 overflow-y-auto py-1.5 outline-none"
       >
-        {flatNodes.length === 0 ? (
+        {error ? (
+          <div className="mx-3 my-2 rounded-[10px] border border-[#EF4444]/60 bg-[#EF4444]/10 p-3 text-xs text-[#F5F5F7]">
+            <p>{error}</p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-2 rounded-[6px] border border-[#EF4444]/60 bg-[#15151C] px-2.5 py-1 text-[11px] font-semibold text-[#F5F5F7] hover:bg-[#EF4444]/20"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        ) : loading && flatNodes.length === 0 ? (
+          <div className="space-y-1.5 px-3 py-2">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-6 rounded-[6px] bg-[#15151C]" />
+            ))}
+            <p className="pt-1 text-[11px] text-[#5A5A68]">Loading workspace files…</p>
+          </div>
+        ) : flatNodes.length === 0 ? (
           <p className="px-3 py-4 text-xs text-[#5A5A68]">
             No files loaded yet. Start the Loupe server or open a project.
           </p>

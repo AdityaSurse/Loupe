@@ -20,6 +20,7 @@ import type { TaskStep } from "../types";
 
 export interface ToolTimelineProps {
   tasks: TaskStep[];
+  isLoading?: boolean;
   onCollapse?: () => void;
 }
 
@@ -249,7 +250,7 @@ function TimelineStepCard({
   );
 }
 
-export function ToolTimeline({ tasks, onCollapse }: ToolTimelineProps) {
+export function ToolTimeline({ tasks, isLoading = false, onCollapse }: ToolTimelineProps) {
   const totalMs = tasks.reduce((sum, t) => sum + (t.durationMs ?? 0), 0);
   const summaryLabel = `${tasks.length} ${tasks.length === 1 ? "tool" : "tools"}${
     totalMs > 0 ? ` · ${(totalMs / 1000).toFixed(1)}s` : ""
@@ -286,7 +287,12 @@ export function ToolTimeline({ tasks, onCollapse }: ToolTimelineProps) {
 
       {/* Vertical node-and-card timeline */}
       <div className="flex-1 overflow-y-auto px-3 pt-3 pb-2">
-        {tasks.length === 0 ? (
+        {tasks.length === 0 && isLoading ? (
+          <div className="flex items-center gap-2 rounded-[10px] border border-[#23232E] bg-[#15151C] p-3 text-xs text-[#8B8B9A]">
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#E11D74]" />
+            <span>Waiting for next step…</span>
+          </div>
+        ) : tasks.length === 0 ? (
           <div className="rounded-[10px] border border-[#23232E] bg-[#15151C] p-3 text-xs text-[#5A5A68]">
             Tool calls stream here live with arguments, output, and timing.
           </div>

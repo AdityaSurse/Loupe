@@ -24,9 +24,14 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // ⌘B toggles left file tree, ⌘J toggles right tool timeline, ⌘K toggles command palette hook.
+  // ⌘B toggles left file tree, ⌘J toggles right tool timeline, ⌘K toggles command palette, Esc closes palette.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && paletteOpen) {
+        event.preventDefault();
+        setPaletteOpen(false);
+        return;
+      }
       if (!(event.metaKey || event.ctrlKey)) return;
       const key = event.key.toLowerCase();
       if (key === "b") {
@@ -42,7 +47,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [paletteOpen]);
 
   // Re-open diff drawer automatically whenever a new drawer tab arrives.
   useEffect(() => {
@@ -75,7 +80,7 @@ export function App() {
 
       <div className="loupe-shell">
         {/* Top bar — fixed 56px, solid surface, crisp 1px border */}
-        <header className="flex h-[56px] items-center justify-between border-b border-[#23232E] bg-[#0E0E13] px-4">
+        <header className="flex h-[56px] min-w-0 items-center justify-between gap-2 border-b border-[#23232E] bg-[#0E0E13] px-3 sm:px-4">
           {/* Left: sidebar toggle + magenta square logo + Space Grotesk wordmark */}
           <div className="flex items-center gap-2.5">
             <button
@@ -184,13 +189,21 @@ export function App() {
         {/* 3-column workbench grid */}
         <main className="loupe-workbench" style={workbenchStyle}>
           {/* Left sidebar: 280px File Tree */}
-          <aside className="loupe-left-panel min-h-0 overflow-hidden border-r border-[#23232E]">
+          <aside
+            className={[
+              "loupe-left-panel min-h-0 overflow-hidden",
+              leftOpen ? "border-r border-[#23232E]" : "",
+            ].join(" ")}
+          >
             {leftOpen && (
               <FileTree
                 workspace={loupe.workspace}
                 rootEntries={loupe.rootEntries}
                 touchedFiles={loupe.touchedFiles}
                 gitStatus={loupe.gitStatus}
+                loading={loupe.filesLoading}
+                error={loupe.filesError}
+                onRetry={() => void loupe.refreshTree()}
                 loadDirectory={loupe.loadDirectory}
                 onSelectFile={(entry, preferDiff) => void loupe.openFile(entry, preferDiff)}
               />
@@ -229,7 +242,10 @@ export function App() {
 
             {compactTab === "tools" ? (
               <div className="min-h-0 flex-1 overflow-hidden">
-                <ToolTimeline tasks={loupe.tasks} />
+                <ToolTimeline
+                  tasks={loupe.tasks}
+                  isLoading={loupe.orbState === "thinking" || loupe.orbState === "acting"}
+                />
               </div>
             ) : (
               <>
@@ -282,9 +298,18 @@ export function App() {
           </section>
 
           {/* Right panel: 360px Tool Timeline */}
-          <aside className="loupe-right-panel min-h-0 overflow-hidden border-l border-[#23232E]">
+          <aside
+            className={[
+              "loupe-right-panel min-h-0 overflow-hidden",
+              rightOpen ? "border-l border-[#23232E]" : "",
+            ].join(" ")}
+          >
             {rightOpen && (
-              <ToolTimeline tasks={loupe.tasks} onCollapse={() => setRightOpen(false)} />
+              <ToolTimeline
+                tasks={loupe.tasks}
+                isLoading={loupe.orbState === "thinking" || loupe.orbState === "acting"}
+                onCollapse={() => setRightOpen(false)}
+              />
             )}
           </aside>
         </main>

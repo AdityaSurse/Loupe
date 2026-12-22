@@ -4,6 +4,8 @@ import { Check, Undo2, X } from "lucide-react";
 export interface DiffViewerProps {
   diff: string;
   filePath?: string;
+  loading?: boolean;
+  error?: string | null;
   onAcceptAll?: () => void;
   onRejectAll?: () => void;
 }
@@ -209,7 +211,14 @@ function buildSplitPairs(lines: DiffLine[]): SplitPair[] {
   return pairs;
 }
 
-export function DiffViewer({ diff, filePath, onAcceptAll, onRejectAll }: DiffViewerProps) {
+export function DiffViewer({
+  diff,
+  filePath,
+  loading = false,
+  error = null,
+  onAcceptAll,
+  onRejectAll,
+}: DiffViewerProps) {
   const parsed = useMemo(() => parseUnifiedDiff(diff), [diff]);
   const [viewMode, setViewMode] = useState<"unified" | "split">("unified");
   const [decisions, setDecisions] = useState<Record<string, HunkDecision>>({});
@@ -342,7 +351,16 @@ export function DiffViewer({ diff, filePath, onAcceptAll, onRejectAll }: DiffVie
 
       {/* Hunks body */}
       <div className="flex-1 overflow-auto font-mono text-[12px] leading-[20px]">
-        {parsed.hunks.map((hunk, hunkIdx) => {
+        {error ? (
+          <div className="m-3 rounded-[10px] border border-[#EF4444]/60 bg-[#EF4444]/10 p-3 font-sans text-xs text-[#F5F5F7]">
+            {error}
+          </div>
+        ) : loading ? (
+          <div className="p-4 font-sans text-xs text-[#8B8B9A]">Loading diff…</div>
+        ) : parsed.hunks.length === 0 ? (
+          <div className="p-4 font-sans text-xs text-[#5A5A68]">No changes in this diff.</div>
+        ) : (
+          parsed.hunks.map((hunk, hunkIdx) => {
           const decision = decisions[hunk.id] ?? "pending";
           const isFocused = hunkIdx === activeHunkIdx;
           const segments = segmentHunkLines(hunk.lines, hunk.id, expandedContext);
@@ -512,7 +530,8 @@ export function DiffViewer({ diff, filePath, onAcceptAll, onRejectAll }: DiffVie
               )}
             </div>
           );
-        })}
+        })
+        )}
       </div>
 
       {/* Tiny keyboard shortcut footer */}

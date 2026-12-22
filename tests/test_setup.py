@@ -14,10 +14,10 @@ from loupe.setup_wizard import SetupStepResult, run_setup, save_hf_token
 
 
 def test_version_and_optional_extras_are_v1() -> None:
-    assert __version__ == "1.1.0"
+    assert __version__ == "1.2.0"
     pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     project = pyproject["project"]
-    assert project["version"] == "1.1.0"
+    assert project["version"] == "1.2.0"
     assert len(project["classifiers"]) >= 5
     extras = project["optional-dependencies"]
     assert "vision" in extras
@@ -57,5 +57,5 @@ def test_run_setup_skip_downloads_and_cli_smoke(tmp_path: Path) -> None:
 
     runner = CliRunner()
     res = runner.invoke(app, ["setup", "--skip-downloads", "--non-interactive"])
-    assert "Loupe Setup (v1.1.0)" in res.stdout
+    assert "Loupe Setup (v1.2.0)" in res.stdout
     assert "Whisper STT" in res.stdout

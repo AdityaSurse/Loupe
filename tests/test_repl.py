@@ -42,7 +42,7 @@ def test_banner_renders_logo_tagline_version_models_and_hint() -> None:
     out = buf.getvalue()
 
     assert "Talk, don't type. Or type." in out
-    assert "Loupe v1.1.0 · Input: typing · Interface: terminal" in out
+    assert "Loupe v1.2.0 · Input: typing · Interface: terminal" in out
     assert "Brain:" in out and "qwen2.5-coder:7b" in out
     assert "Planner:" in out
     assert "Vision:" in out and "qwen2.5vl:7b" in out
