@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { VoiceState } from "../types";
+import type { OrbState } from "../types";
 
 interface SilkBackgroundProps {
-  orbState: VoiceState;
+  orbState: OrbState;
 }
 
 const VERTEX_SHADER = `
@@ -94,7 +94,7 @@ function compileShader(gl: WebGLRenderingContext, type: number, source: string):
   return shader;
 }
 
-function targetGlowForState(state: VoiceState): number {
+function targetGlowForState(state: OrbState): number {
   switch (state) {
     case "listening":
       return 0.16;
@@ -102,6 +102,12 @@ function targetGlowForState(state: VoiceState): number {
       return 0.19;
     case "thinking":
       return 0.12;
+    case "acting":
+      return 0.11;
+    case "waiting_confirm":
+      return 0.08;
+    case "disconnected":
+      return 0.03;
     default:
       return 0.09;
   }

@@ -152,34 +152,7 @@ body,
   background: var(--border-strong);
 }
 
-/* Crisp orb & caret animations */
-@keyframes orb-breathe {
-  0%, 100% {
-    transform: scale(0.97);
-  }
-  50% {
-    transform: scale(1.03);
-  }
-}
-
-@keyframes orb-swirl {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes orb-speak {
-  0%, 100% {
-    transform: scale(0.98);
-  }
-  50% {
-    transform: scale(1.07);
-  }
-}
-
+/* Crisp caret animation */
 @keyframes caret-blink {
   0%, 49% {
     opacity: 1;
@@ -187,18 +160,6 @@ body,
   50%, 100% {
     opacity: 0;
   }
-}
-
-.orb-idle {
-  animation: orb-breathe 4.2s ease-in-out infinite;
-}
-
-.orb-thinking-ring {
-  animation: orb-swirl 2.2s linear infinite;
-}
-
-.orb-speaking {
-  animation: orb-speak 0.9s ease-in-out infinite;
 }
 
 .caret-blink {
