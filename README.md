@@ -18,6 +18,7 @@
   <a href="#install">Install</a> •
   <a href="#what-loupe-does">What Loupe Does</a> •
   <a href="#architecture">Architecture</a> •
+  <a href="#web-ui-v12-redesign">Web UI</a> •
   <a href="#commands">Commands</a> •
   <a href="#troubleshooting">Troubleshooting</a> •
   <a href="#safety">Safety</a>
@@ -418,6 +419,175 @@ flowchart LR
     classDef vision fill:#c2410c,stroke:#fb923c,color:#ffffff,stroke-width:2px
     classDef ui fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
 ```
+
+---
+
+## Web UI (v1.2 Redesign)
+
+The `v1.2` browser interface is served directly by Loupe on **`http://127.0.0.1:7420`** and stays synchronized with the terminal REPL over `/ws`.
+
+### Screen Layout
+
+```mermaid
+flowchart TD
+    TopBar["Top Bar (Logo · Mode Pill · WS Status · Palette Trigger)"]:::layout
+
+    subgraph Body["3-Column Workbench"]
+        Left["Left: File Tree (Workspace + Touched Highlights)"]:::tools
+        subgraph Centre["Centre Column"]
+            Orb["Animated Voice Orb"]:::voice
+            Transcript["Live Transcript (You / Loupe)"]:::voice
+            Composer["Composer (Chat Input + Send + Server Mic Toggle)"]:::voice
+        end
+        Right["Right: Tool Timeline (Steps · Status · Timing)"]:::tools
+    end
+
+    Drawer["Bottom Drawer: Diff Viewer / File, Office & Video Previews"]:::tools
+
+    subgraph Overlays["Modal Overlays"]
+        Palette["Command Palette (Cmd+K / Actions & Files)"]:::layout
+        Confirm["Confirm Dialog (Summary · Diff · Confirm / Cancel)"]:::confirm
+    end
+
+    TopBar --> Left
+    TopBar --> Orb
+    TopBar --> Right
+    Orb --> Transcript --> Composer
+    Left --> Drawer
+    Composer --> Drawer
+    Right --> Drawer
+    TopBar -.->|"Cmd+K"| Palette
+    Right -.->|"WRITE / DESTRUCTIVE"| Confirm
+
+    classDef voice fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
+    classDef layout fill:#334155,stroke:#64748b,color:#f8fafc,stroke-width:2px
+    classDef tools fill:#047857,stroke:#34d399,color:#ffffff,stroke-width:2px
+    classDef confirm fill:#b45309,stroke:#fbbf24,color:#ffffff,stroke-width:2px
+```
+
+### Orb State Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> listening: Wake word / Mic toggle
+    listening --> thinking: End of speech / Send
+    thinking --> acting: Tool call emitted
+    acting --> thinking: Tool result observed
+    acting --> waiting_confirm: WRITE / DESTRUCTIVE tool
+    waiting_confirm --> acting: Confirmed (voice or button)
+    waiting_confirm --> idle: Cancelled / Timeout
+    thinking --> speaking: Final answer ready
+    speaking --> idle: Playback finished
+    speaking --> listening: Barge-in detected
+
+    idle --> disconnected: WebSocket closed
+    listening --> disconnected: WebSocket closed
+    thinking --> disconnected: WebSocket closed
+    acting --> disconnected: WebSocket closed
+    speaking --> disconnected: WebSocket closed
+    waiting_confirm --> disconnected: WebSocket closed
+    disconnected --> idle: Reconnected (/ws hello)
+
+    classDef voice fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
+    classDef layout fill:#334155,stroke:#64748b,color:#f8fafc,stroke-width:2px
+    classDef tools fill:#047857,stroke:#34d399,color:#ffffff,stroke-width:2px
+    classDef confirm fill:#b45309,stroke:#fbbf24,color:#ffffff,stroke-width:2px
+
+    class idle,listening,thinking,speaking voice
+    class acting tools
+    class waiting_confirm confirm
+    class disconnected layout
+```
+
+### Concurrent Event Fan-Out (`tool_call`)
+
+One `tool_call` frame arriving on `/ws` updates the timeline, transcript, and file tree simultaneously from a single client state dispatch.
+
+```mermaid
+flowchart LR
+    Agent["Python Agent / EventBus"]:::layout
+    WS["WebSocket /ws: tool_call JSON"]:::layout
+    Dispatch["Client Event Dispatch (useLoupeSocket)"]:::layout
+
+    Timeline["Tool Timeline: Add Running Step + Timer"]:::tools
+    Transcript["Transcript: Append Dim Tool Note"]:::voice
+    Tree["File Tree: Highlight Touched Path"]:::tools
+    Diff["Bottom Drawer: Open Preview (if Diff)"]:::confirm
+
+    Agent --> WS --> Dispatch
+    Dispatch --> Timeline
+    Dispatch --> Transcript
+    Dispatch --> Tree
+    Dispatch -.->|"when preview present"| Diff
+
+    classDef voice fill:#be185d,stroke:#f472b6,color:#ffffff,stroke-width:2px
+    classDef layout fill:#334155,stroke:#64748b,color:#f8fafc,stroke-width:2px
+    classDef tools fill:#047857,stroke:#34d399,color:#ffffff,stroke-width:2px
+    classDef confirm fill:#b45309,stroke:#fbbf24,color:#ffffff,stroke-width:2px
+```
+
+### Design Tokens (v1.2)
+
+These exact token values are shared between this specification and Phase 25's stylesheet.
+
+#### Colours
+
+| Token | Value | Usage |
+| :--- | :--- | :--- |
+| `--bg-canvas` | `#09090b` | Primary obsidian page background |
+| `--bg-surface` | `#0f1117` | Top bar, left file tree, right timeline, bottom drawer |
+| `--bg-elevated` | `#161922` | Command palette, confirm dialog, cards |
+| `--bg-hover` | `rgba(255, 255, 255, 0.05)` | Hover state for rows and ghost buttons |
+| `--border-subtle` | `rgba(255, 255, 255, 0.08)` | Hairline panel dividers |
+| `--border-strong` | `rgba(255, 255, 255, 0.16)` | Focused inputs and active tabs |
+| `--text-primary` | `#f4f4f5` | Headings, user transcript, primary labels |
+| `--text-secondary` | `#a1a1aa` | Secondary metadata, inactive nav items |
+| `--text-muted` | `#71717a` | Timestamps, placeholders, empty states |
+| `--accent-voice` | `#d946ef` | Magenta voice accent (orb, speaking state, Loupe text) |
+| `--accent-voice-soft` | `rgba(217, 70, 239, 0.16)` | Voice pill & touched tint |
+| `--accent-brain` | `#38bdf8` | Thinking state & informational highlights |
+| `--accent-tools` | `#10b981` | Listening level, tool done, diff additions (`+`) |
+| `--accent-confirm` | `#f59e0b` | `waiting_confirm` state, amber warning & dialog border |
+| `--accent-danger` | `#f43f5e` | Disconnected banner, cancel actions, errors, diff removals (`-`) |
+
+#### Typography
+
+| Token | Value | Usage |
+| :--- | :--- | :--- |
+| `--font-sans` | `"Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif` | UI labels, transcript, dialogs |
+| `--font-mono` | `"JetBrains Mono", "SF Mono", "Menlo", monospace` | File paths, tool names, diffs, code |
+| `--text-xs` | `11px` | Section headers, badges, timestamps |
+| `--text-sm` | `12px` | File tree rows, diff lines, code previews |
+| `--text-base` | `14px` | Composer input, buttons, task items |
+| `--text-lg` | `15px` | Live transcript stream |
+| `--text-xl` | `18px` | Confirm dialog & command palette titles |
+
+#### Radii
+
+| Token | Value | Usage |
+| :--- | :--- | :--- |
+| `--radius-sm` | `6px` | Tree rows, badges, inline pills |
+| `--radius-md` | `10px` | Timeline cards, buttons, menu rows |
+| `--radius-lg` | `12px` | Chat composer, code/diff blocks |
+| `--radius-xl` | `16px` | Command palette, confirm dialog |
+| `--radius-full` | `9999px` | Voice orb, mode pill, status dots |
+
+#### Spacing & Layout
+
+| Token | Value | Usage |
+| :--- | :--- | :--- |
+| `--space-1` | `4px` | Tight icon/text gaps |
+| `--space-2` | `8px` | Compact control spacing |
+| `--space-3` | `12px` | Panel header padding, card gaps |
+| `--space-4` | `16px` | Standard container padding |
+| `--space-6` | `24px` | Dialog & empty-state padding |
+| `--space-8` | `32px` | Orb breathing margin |
+| `--layout-topbar-h` | `44px` | Fixed top navigation bar height |
+| `--layout-sidebar-l` | `256px` | Left file tree width |
+| `--layout-sidebar-r` | `288px` | Right tool timeline width |
+| `--layout-drawer-h` | `220px` | Bottom diff/preview drawer height (`32px` collapsed) |
+| `--layout-composer-h` | `44px` | Bottom chat composer & mic toggle height |
 
 ---
 
