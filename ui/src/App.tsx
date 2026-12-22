@@ -11,7 +11,7 @@ import { ConfirmCard } from "./components/ConfirmCard";
 import { FileTree } from "./components/FileTree";
 import { SilkBackground } from "./components/SilkBackground";
 import { TaskPanel } from "./components/TaskPanel";
-import { TranscriptStream } from "./components/TranscriptStream";
+import { Transcript } from "./components/Transcript";
 import { VoiceOrb } from "./components/VoiceOrb";
 import { useLoupeSocket } from "./hooks/useLoupeSocket";
 
@@ -224,9 +224,17 @@ export function App() {
                   micLevel={loupe.micLevel}
                   ttsLevel={loupe.ttsLevel}
                   activeTool={loupe.activeTool}
+                  compact={loupe.transcripts.length > 0}
                   onToggleVoice={loupe.toggleMic}
                 />
-                <TranscriptStream lines={loupe.transcripts} partial={loupe.partialTranscript} />
+                <Transcript
+                  messages={loupe.transcripts}
+                  isLoading={loupe.orbState === "thinking" || loupe.orbState === "acting"}
+                  defaultModel={loupe.modelName}
+                  onSelectSuggestion={loupe.sendMessage}
+                  onRetry={loupe.sendMessage}
+                  onReadAloud={loupe.readAloud}
+                />
 
                 <Composer
                   mode={loupe.mode}

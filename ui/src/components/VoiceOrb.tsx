@@ -6,6 +6,7 @@ export interface VoiceOrbProps {
   micLevel: number;
   ttsLevel?: number;
   activeTool?: string | null;
+  compact?: boolean;
   onToggleVoice?: () => void;
 }
 
@@ -223,6 +224,7 @@ export function VoiceOrb({
   micLevel,
   ttsLevel = 0,
   activeTool = null,
+  compact = false,
   onToggleVoice,
 }: VoiceOrbProps) {
   const showDebug = useMemo(() => {
@@ -517,13 +519,21 @@ export function VoiceOrb({
   const hint = contextLine(effectiveState, activeTool);
 
   return (
-    <div className="flex flex-col items-center justify-center select-none pt-5 pb-2">
+    <div
+      className={[
+        "flex shrink-0 flex-col items-center justify-center select-none transition-[padding] duration-300 ease-out",
+        compact ? "pt-3 pb-1" : "pt-5 pb-2",
+      ].join(" ")}
+    >
       <button
         type="button"
         onClick={onToggleVoice}
         aria-label={`Voice orb: ${label}. Click to toggle voice mode.`}
         title="Click to toggle voice mode"
-        className="group relative flex h-[180px] w-[180px] cursor-pointer items-center justify-center rounded-full bg-transparent outline-none focus-visible:ring-2 focus-visible:ring-[#E11D74] md:h-[280px] md:w-[280px]"
+        className={[
+          "group relative flex cursor-pointer items-center justify-center rounded-full bg-transparent outline-none transition-[width,height] duration-300 ease-out focus-visible:ring-2 focus-visible:ring-[#E11D74]",
+          compact ? "h-[120px] w-[120px]" : "h-[180px] w-[180px] md:h-[280px] md:w-[280px]",
+        ].join(" ")}
       >
         {/* Soft radial glow in the state colour behind the contour sphere */}
         <span
@@ -541,9 +551,12 @@ export function VoiceOrb({
       </button>
 
       {/* State title (Space Grotesk 700, 20px) + single muted context line */}
-      <div className="mt-1 flex flex-col items-center gap-1 text-center">
+      <div className={["flex flex-col items-center text-center", compact ? "mt-0.5 gap-0.5" : "mt-1 gap-1"].join(" ")}>
         <div
-          className="text-[20px] font-bold leading-tight tracking-tight text-[#F5F5F7] transition-colors duration-300"
+          className={[
+            "font-bold leading-tight tracking-tight text-[#F5F5F7] transition-[color,font-size] duration-300",
+            compact ? "text-[16px]" : "text-[20px]",
+          ].join(" ")}
           style={{
             fontFamily: "var(--font-display)",
             opacity: effectiveState === "disconnected" ? 0.7 : 1,
@@ -551,13 +564,15 @@ export function VoiceOrb({
         >
           {label}
         </div>
-        <p className="text-[13px] leading-snug text-[#8B8B9A] transition-opacity duration-300">
-          <span
-            className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle transition-colors duration-300"
-            style={{ backgroundColor: glowHex }}
-          />
-          {hint}
-        </p>
+        {!compact && (
+          <p className="text-[13px] leading-snug text-[#8B8B9A] transition-opacity duration-300">
+            <span
+              className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full align-middle transition-colors duration-300"
+              style={{ backgroundColor: glowHex }}
+            />
+            {hint}
+          </p>
+        )}
       </div>
 
       {/* Dev-only state previewer enabled via ?debug=orb */}

@@ -22,6 +22,14 @@ export interface TranscriptLine {
   text: string;
   timestamp: number;
   partial?: boolean;
+  spoken?: boolean;
+  readAloud?: boolean;
+  streaming?: boolean;
+  error?: boolean;
+  model?: string;
+  durationMs?: number;
+  tools?: TaskStep[];
+  retryText?: string;
 }
 
 export interface FileEntry {

@@ -74,6 +74,7 @@ export interface LoupeState {
   setActiveDrawerId: (id: string | null) => void;
   sendMessage: (text: string) => void;
   sendCancel: () => void;
+  readAloud: (text: string) => void;
   setModel: (model: string) => void;
   clearTranscripts: () => void;
   setMode: (nextMode: InputMode) => void;
@@ -113,6 +114,13 @@ export function useLoupeSocket(): LoupeState {
   const retryDelayRef = useRef(800);
   const socketRef = useRef<WebSocket | null>(null);
   const unmountedRef = useRef(false);
+  const lastUserPromptRef = useRef<{ text: string; at: number } | null>(null);
+  const pendingToolsRef = useRef<TaskStep[]>([]);
+  const modelNameRef = useRef(modelName);
+
+  useEffect(() => {
+    modelNameRef.current = modelName;
+  }, [modelName]);
 
   const loadDirectory = useCallback(async (path: string): Promise<FileEntry[]> => {
     const res = await fetch(`${API_BASE}/files?path=${encodeURIComponent(path)}`);
@@ -216,9 +224,19 @@ export function useLoupeSocket(): LoupeState {
     }
   }, []);
 
+  const readAloud = useCallback((text: string) => {
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    const ws = socketRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ action: "speak", text: cleaned }));
+    }
+  }, []);
+
   const clearTranscripts = useCallback(() => {
     setTranscripts([]);
     setPartialTranscript("");
+    pendingToolsRef.current = [];
   }, []);
 
   const setMode = useCallback((nextMode: InputMode) => {
@@ -336,9 +354,18 @@ export function useLoupeSocket(): LoupeState {
           const text = String(payload.text ?? "").trim();
           setPartialTranscript("");
           if (text) {
+            const spoken = event.source !== "browser";
+            lastUserPromptRef.current = { text, at: now };
+            pendingToolsRef.current = [];
             setTranscripts((prev) => [
               ...prev.slice(-60),
-              { id: `u_${now}_${prev.length}`, speaker: "user", text, timestamp: now },
+              {
+                id: `u_${now}_${prev.length}`,
+                speaker: "user",
+                text,
+                timestamp: now,
+                spoken,
+              },
             ]);
           }
           setConfirmPrompt(null);
@@ -347,21 +374,109 @@ export function useLoupeSocket(): LoupeState {
         case "speak": {
           const text = String(payload.text ?? "").trim();
           if (text) {
-            setTranscripts((prev) => [
-              ...prev.slice(-60),
-              { id: `l_${now}_${prev.length}`, speaker: "loupe", text, timestamp: now },
-            ]);
+            const lastUser = lastUserPromptRef.current;
+            const durationMs = lastUser ? Math.max(0, Math.round(now - lastUser.at)) : undefined;
+            const toolsSnapshot =
+              pendingToolsRef.current.length > 0 ? [...pendingToolsRef.current] : undefined;
+            pendingToolsRef.current = [];
+            setTranscripts((prev) => {
+              const idx = prev.length - 1;
+              if (idx >= 0 && prev[idx].speaker === "loupe" && prev[idx].streaming) {
+                const next = [...prev];
+                next[idx] = {
+                  ...next[idx],
+                  text,
+                  streaming: false,
+                  readAloud: true,
+                  durationMs: next[idx].durationMs ?? durationMs,
+                  tools: next[idx].tools ?? toolsSnapshot,
+                };
+                return next;
+              }
+              return [
+                ...prev.slice(-60),
+                {
+                  id: `l_${now}_${prev.length}`,
+                  speaker: "loupe",
+                  text,
+                  timestamp: now,
+                  readAloud: true,
+                  model: modelNameRef.current,
+                  durationMs,
+                  tools: toolsSnapshot,
+                  retryText: lastUser?.text,
+                },
+              ];
+            });
+          }
+          break;
+        }
+        case "reply_chunk":
+        case "token": {
+          const chunk = String(payload.text ?? payload.delta ?? "");
+          if (chunk) {
+            const lastUser = lastUserPromptRef.current;
+            setTranscripts((prev) => {
+              const idx = prev.length - 1;
+              if (idx >= 0 && prev[idx].speaker === "loupe" && prev[idx].streaming) {
+                const next = [...prev];
+                next[idx] = { ...next[idx], text: next[idx].text + chunk };
+                return next;
+              }
+              return [
+                ...prev.slice(-60),
+                {
+                  id: `s_${now}_${prev.length}`,
+                  speaker: "loupe",
+                  text: chunk,
+                  timestamp: now,
+                  streaming: true,
+                  model: modelNameRef.current,
+                  retryText: lastUser?.text,
+                },
+              ];
+            });
           }
           break;
         }
         case "reply": {
           const say = String(payload.say ?? "").trim();
           const show = String(payload.show ?? "").trim();
-          if (event.source === "brain.agent" && (say || show)) {
-            setTranscripts((prev) => [
-              ...prev.slice(-60),
-              { id: `r_${now}_${prev.length}`, speaker: "loupe", text: say || show, timestamp: now },
-            ]);
+          const content = show || say;
+          if (event.source === "brain.agent" && content) {
+            const lastUser = lastUserPromptRef.current;
+            const durationMs = lastUser ? Math.max(0, Math.round(now - lastUser.at)) : undefined;
+            const toolsSnapshot =
+              pendingToolsRef.current.length > 0 ? [...pendingToolsRef.current] : undefined;
+            pendingToolsRef.current = [];
+            setTranscripts((prev) => {
+              const idx = prev.length - 1;
+              if (idx >= 0 && prev[idx].speaker === "loupe" && prev[idx].streaming) {
+                const next = [...prev];
+                next[idx] = {
+                  ...next[idx],
+                  text: content,
+                  streaming: false,
+                  durationMs,
+                  tools: next[idx].tools ?? toolsSnapshot,
+                  retryText: lastUser?.text,
+                };
+                return next;
+              }
+              return [
+                ...prev.slice(-60),
+                {
+                  id: `r_${now}_${prev.length}`,
+                  speaker: "loupe",
+                  text: content,
+                  timestamp: now,
+                  model: modelNameRef.current,
+                  durationMs,
+                  tools: toolsSnapshot,
+                  retryText: lastUser?.text,
+                },
+              ];
+            });
           }
           if (show.includes("```") || show.includes("@@")) {
             upsertTab({
@@ -373,6 +488,23 @@ export function useLoupeSocket(): LoupeState {
               timestamp: now,
             });
           }
+          break;
+        }
+        case "error": {
+          const errText = String(payload.message ?? payload.error ?? "Something went wrong.");
+          const lastUser = lastUserPromptRef.current;
+          setTranscripts((prev) => [
+            ...prev.slice(-60),
+            {
+              id: `e_${now}_${prev.length}`,
+              speaker: "loupe",
+              text: errText,
+              timestamp: now,
+              error: true,
+              model: modelNameRef.current,
+              retryText: lastUser?.text,
+            },
+          ]);
           break;
         }
         case "tool_call": {
@@ -389,16 +521,15 @@ export function useLoupeSocket(): LoupeState {
               : typeof args.query === "string"
                 ? args.query
                 : "";
-          setTasks((prev) => [
-            {
-              id: `t_${now}_${prev.length}`,
-              tool,
-              status: "running",
-              startedAt: now,
-              summary,
-            },
-            ...prev.slice(0, 39),
-          ]);
+          const step: TaskStep = {
+            id: `t_${now}_${Math.random().toString(36).slice(2, 6)}`,
+            tool,
+            status: "running",
+            startedAt: now,
+            summary,
+          };
+          pendingToolsRef.current = [...pendingToolsRef.current, step];
+          setTasks((prev) => [step, ...prev.slice(0, 39)]);
           break;
         }
         case "tool_result": {
@@ -409,6 +540,17 @@ export function useLoupeSocket(): LoupeState {
             result.startsWith("Refused") ||
             result.startsWith("Blocked") ||
             result.startsWith("Cancelled");
+          pendingToolsRef.current = pendingToolsRef.current.map((step) => {
+            if (step.tool === tool && step.status === "running") {
+              return {
+                ...step,
+                status: isErr ? "error" : "done",
+                durationMs: Math.max(1, Math.round(now - step.startedAt)),
+                result,
+              };
+            }
+            return step;
+          });
           setTasks((prev) => {
             const idx = prev.findIndex((t) => t.tool === tool && t.status === "running");
             if (idx === -1) return prev;
@@ -553,6 +695,7 @@ export function useLoupeSocket(): LoupeState {
     setActiveDrawerId,
     sendMessage,
     sendCancel,
+    readAloud,
     setModel,
     clearTranscripts,
     setMode,
